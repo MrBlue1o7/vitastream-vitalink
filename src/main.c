@@ -396,6 +396,7 @@ static int uvc_udcd_attach(int usb_version, void *user_data)
 
 	ksceUdcdClearFIFO(&endpoints[1]);
 	uac_audio_on_attach();
+	vl_input_on_attach();
 	uvc_recover_pending = 0;
 
 	return 0;

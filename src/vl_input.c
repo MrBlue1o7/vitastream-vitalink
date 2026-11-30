@@ -60,7 +60,7 @@ static struct vl_input_state g_applied;
 
 /* Counters, readable in a DEBUG build; first events go to the diagnostic log. */
 static unsigned int g_packets, g_bad_packets, g_dropped_no_vc, g_seq_gaps, g_watchdog_releases;
-static int g_logged_first_packet, g_logged_arm_error;
+static int g_logged_first_packet, g_logged_arm_error, g_logged_armed;
 static uint16_t g_last_seq;
 
 static void rx_complete(SceUdcdDeviceRequest *req)
@@ -83,6 +83,10 @@ static int arm_recv(void)
 	ksceKernelDcacheCleanInvalidateRange(g_rx_buf, sizeof(g_rx_buf));
 	g_in_flight = 1;
 	ret = ksceUdcdReqRecv(&g_req);
+	if (ret >= 0 && !g_logged_armed) {
+		diagnostic_record("vitalink input: OUT endpoint armed", ret);
+		g_logged_armed = 1;
+	}
 	if (ret < 0) {
 		g_in_flight = 0;
 		if (!g_logged_arm_error) {
@@ -225,6 +229,19 @@ void vl_input_on_configure(void)
 	if (g_evf < 0)
 		return;
 	g_configured = 1;
+	ksceKernelSetEventFlag(g_evf, EV_CONFIGURED);
+}
+
+void vl_input_on_attach(void)
+{
+	/* On 3.60 SceUdcd calls configure() once at driver start (before the bus
+	 * runs: arm fails with BUS_DRIVER_NOT_STARTED) and NOT again after a
+	 * replug. attach() is called on every connection, so arm from here too;
+	 * the thread retries every 20 ms until the bus accepts the request. */
+	if (g_evf < 0)
+		return;
+	g_configured = 1;
+	g_logged_armed = 0;
 	ksceKernelSetEventFlag(g_evf, EV_CONFIGURED);
 }
 

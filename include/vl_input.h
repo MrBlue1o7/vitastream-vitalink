@@ -6,7 +6,8 @@
 
 int vl_input_init(SceUdcdEndpoint *endpoint);	/* creates + starts the input thread */
 int vl_input_term(void);			/* stops thread, releases inputs */
-void vl_input_on_configure(void);		/* USB SET_CONFIGURATION seen: arm OUT endpoint */
+void vl_input_on_configure(void);		/* driver configured: arm OUT endpoint */
+void vl_input_on_attach(void);			/* cable attached (also after a replug): arm OUT endpoint */
 void vl_input_on_detach(void);			/* cable/stop/suspend: release everything now */
 
 #endif
