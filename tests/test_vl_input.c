@@ -54,6 +54,14 @@ int main(void)
 	/* inactive slot with junk coordinates is ignored */
 	p[17] = 0; assert(vl_input_parse(p, 64, &w, &fl, &seq) == 0 && !w.touch_active[0][0]);
 
+	/* display request byte 19: 0/1/2 parsed, junk = default, also on NEUTRAL packets */
+	assert(__builtin_offsetof(struct vl_input_packet, display) == 19);
+	pkt(p, 1, 0); p[19] = 2; assert(vl_input_parse(p, 64, &w, &fl, &seq) == 0 && w.display == VL_INPUT_DISPLAY_OFF);
+	p[19] = 1; assert(vl_input_parse(p, 64, &w, &fl, &seq) == 0 && w.display == VL_INPUT_DISPLAY_ON);
+	p[19] = 9; assert(vl_input_parse(p, 64, &w, &fl, &seq) == 0 && w.display == VL_INPUT_DISPLAY_DEFAULT);
+	p[19] = 2; p[3] = VL_INPUT_FLAG_NEUTRAL; assert(vl_input_parse(p, 64, &w, &fl, &seq) == 0 && w.display == VL_INPUT_DISPLAY_OFF);
+	p[3] = 0; p[19] = 0;
+
 	/* buttons masked to the vitacompanion range; seq parsed */
 	pkt(p, 0xBEEF, 0xFFFFFFFF);
 	assert(vl_input_parse(p, 64, &w, &fl, &seq) == 0 && seq == 0xBEEF && w.buttons == VL_INPUT_BUTTON_MASK);

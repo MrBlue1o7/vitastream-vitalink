@@ -13,6 +13,7 @@ struct vl_input_state {
 	uint8_t stick_x[2], stick_y[2];
 	uint8_t touch_active[2][VL_INPUT_TOUCH_SLOTS];	/* [0] front, [1] rear */
 	uint16_t touch_x[2][VL_INPUT_TOUCH_SLOTS], touch_y[2][VL_INPUT_TOUCH_SLOTS];
+	uint8_t display;	/* VL_INPUT_DISPLAY_*; not an input, never diffed/applied */
 };
 
 /* Calls into vitacompanion_kernel (or a test double). Same signatures as its exports. */

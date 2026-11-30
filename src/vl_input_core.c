@@ -22,6 +22,7 @@ int vl_input_parse(const void *data, unsigned int size, struct vl_input_state *o
 	memset(out, 0, sizeof(*out));
 	if (flags) *flags = p[3];
 	if (seq) *seq = rd16(p + 4);
+	out->display = p[19] <= VL_INPUT_DISPLAY_OFF ? p[19] : VL_INPUT_DISPLAY_DEFAULT;
 	if (p[3] & VL_INPUT_FLAG_NEUTRAL)
 		return 0;	/* neutral packet: everything released */
 

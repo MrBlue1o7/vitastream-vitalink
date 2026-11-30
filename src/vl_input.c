@@ -25,6 +25,7 @@
 #include <psp2kern/ctrl.h>
 #endif
 #include "vl_input.h"
+#include "settings.h"
 #include "vl_input_core.h"
 
 int module_get_export_func(SceUID pid, const char *module_name,
@@ -225,6 +226,7 @@ static void handle_packet(uint64_t now, uint64_t *last_rx)
 		diagnostic_record("vitalink input: first packet", seq);
 		g_logged_first_packet = 1;
 	}
+	vitastream_screen_request(wanted.display);	/* before the vitacompanion check: independent */
 	if (!resolve_vitacompanion(now)) {
 		g_dropped_no_vc++;
 		return;
@@ -256,6 +258,7 @@ static int input_thread(SceSize args, void *argp)
 		if (bits & EV_DETACHED) {
 			cancel_pending();
 			release_all();
+			vitastream_screen_request(VL_INPUT_DISPLAY_DEFAULT);
 		}
 		if (bits & EV_CONFIGURED) {
 			/* New configuration: drop anything left from a previous link. */
@@ -267,6 +270,8 @@ static int input_thread(SceSize args, void *argp)
 		if (g_configured && !g_in_flight)
 			arm_recv();	/* on failure we retry next tick (20 ms) */
 
+		if (now - last_rx > VL_INPUT_DISPLAY_TIMEOUT_US)	/* host gone: panel back on */
+			vitastream_screen_request(VL_INPUT_DISPLAY_DEFAULT);
 		if (g_ops_ready && vl_input_watchdog_expired(&g_applied, now, last_rx)) {
 			release_all();
 			g_watchdog_releases++;

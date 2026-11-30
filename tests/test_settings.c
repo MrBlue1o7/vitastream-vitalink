@@ -92,7 +92,9 @@ int module_get_export_func(SceUID pid, const char *module, uint32_t library,
 		assert(library == 0x60C7478A); if (!mock.oled) return -1; nids = oled;
 	} else {
 		assert(!strcmp(module, "SceLcd") && library == 0xFA916D71);
-		if (!mock.lcd) return -1; nids = lcd;
+		if (!mock.lcd)
+			return -1;
+		nids = lcd;
 	}
 	if (mock.fail_lookup) return -74;
 	const uintptr_t functions[] = {(uintptr_t)panel_on, (uintptr_t)panel_off,
@@ -203,6 +205,23 @@ int main(void)
 	mock.fail_read = 1;
 	vitastream_settings_load();
 	assert(vitastream_settings_speakers_on() && mock.reads == mock.closes);
+	/* host display request (Vita Link packet byte 19) overrides screen= while streaming */
+	{
+		int off0 = mock.off;
+		mock.text = "screen=on\nspeakers=on"; mock.fail_read = 0;
+		vitastream_settings_load();
+		assert(vitastream_screen_update(1) == 0 && mock.off == off0);	/* cfg on: no blanking */
+		vitastream_screen_request(2);
+		assert(vitastream_screen_update(1) == 0 && mock.off == off0 + 1);	/* host: off */
+		assert(vitastream_screen_update(1) == 0 && mock.off == off0 + 1);	/* idempotent */
+		vitastream_screen_request(1);
+		assert(vitastream_screen_update(1) == 0);				/* host: on -> restored */
+		vitastream_screen_request(2);
+		assert(vitastream_screen_update(1) == 0 && mock.off == off0 + 2);
+		assert(vitastream_screen_update(0) == 0);				/* stream stopped: restored */
+		vitastream_screen_request(0);
+		assert(vitastream_screen_update(1) == 0 && mock.off == off0 + 2);	/* back to cfg (on) */
+	}
 	puts("settings: automatic config creation, preserved files, I/O failures, panel policy and restoration retries passed");
 	return 0;
 }

@@ -7,5 +7,7 @@ int vitastream_settings_speakers_on(void);
 /* Worker-only panel policy. active means video and/or USB audio is in use. */
 int vitastream_screen_update(int active);
 int vitastream_screen_restore(void);
+/* Host request (VL_INPUT_DISPLAY_*); safe from any thread, applied by the worker. */
+void vitastream_screen_request(int request);
 
 #endif

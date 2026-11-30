@@ -24,6 +24,15 @@ static int panel_owned;
 static int saved_brightness;
 static int panel_is_oled;
 static int panel_on_requested;
+static volatile int screen_request;	/* VL_INPUT_DISPLAY_*: 0 default, 1 on, 2 off */
+
+void vitastream_screen_request(int request)
+{
+	if (request != screen_request) {
+		screen_request = request;
+		diagnostic_record("host display request", request);
+	}
+}
 
 static int resolve_panel(const char *module, uint32_t library,
 	const uint32_t nids[4], struct panel_api *api)
@@ -143,7 +152,9 @@ int vitastream_screen_restore(void)
 int vitastream_screen_update(int active)
 {
 	int ret;
-	if (!active || config.screen_on)
+	int request = screen_request;
+	int want_on = request ? request == 1 : config.screen_on;
+	if (!active || want_on)
 		return vitastream_screen_restore();
 	if (panel_owned)
 		return 0;

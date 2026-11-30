@@ -362,7 +362,7 @@ struct SceUdcdDeviceDescriptor devdesc_hi = {
 	64,				/* bMaxPacketSize0 */
 	0,				/* idProduct */
 	0,				/* idVendor */
-	0x100,				/* bcdDevice */
+	0x101,				/* bcdDevice: 0x0101 = Vita Link display request (packet byte 19) */
 	0,				/* iManufacturer */
 	2,				/* iProduct */
 	3,				/* iSerialNumber */
@@ -563,7 +563,7 @@ struct SceUdcdDeviceDescriptor devdesc_full = {
 	0x40,				/* bMaxPacketSize0 */
 	0,				/* idProduct */
 	0,				/* idVendor */
-	0x100,				/* bcdDevice */
+	0x101,				/* bcdDevice: 0x0101 = Vita Link display request (packet byte 19) */
 	0,				/* iManufacturer */
 	2,				/* iProduct */
 	3,				/* iSerialNumber */
