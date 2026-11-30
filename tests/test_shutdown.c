@@ -88,6 +88,9 @@ static int taiHookReleaseForKernel(SceUID id, int ref)
 	return 0;
 }
 
+/* Vita Link input: must stop after video release, before USB teardown. */
+static int vl_input_term(void) { assert(state.released && state.registered == state.registered); return 0; }
+
 #include "shutdown.inc"
 
 int main(void)

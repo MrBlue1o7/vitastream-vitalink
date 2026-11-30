@@ -1,5 +1,6 @@
 TARGET	= vitastream
-OBJS	= src/main.o src/audio.o src/video.o src/firmware.o src/config.o src/settings.o src/audio_relay.o src/audio_route.o
+OBJS	= src/main.o src/audio.o src/video.o src/firmware.o src/config.o src/settings.o src/audio_relay.o src/audio_route.o \
+	  src/vl_input.o src/vl_input_core.o
 LIBS	= -lSceSysmemForDriver_stub -lSceThreadmgrForDriver_stub \
 	-lSceCpuForDriver_stub -lSceUdcdForDriver_stub \
 	-lSceDmacmgrForDriver_stub \
@@ -23,6 +24,10 @@ endif
 
 # Issue #4 comparison build: leave the application's PhyCont pool untouched.
 # Keep this opt-in and bounded to one buffer; ordinary kernel memory is finite.
+ifeq ($(VITALINK_INPUT_BULK), 1)
+	CFLAGS	+= -DVITALINK_INPUT_BULK
+endif
+
 ifeq ($(VIDEO_KERNEL_POOL), 1)
 	CFLAGS	+= -DUVC_VIDEO_KERNEL_POOL -DUVC_FRAMEBUFFER_COUNT=1
 endif

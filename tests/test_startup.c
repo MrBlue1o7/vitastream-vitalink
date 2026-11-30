@@ -15,7 +15,7 @@ static int fail_at, validated, hook, thread, event, video, audio, registered;
 static int hook_calls, resources, hook_releases;
 static SceUID g_udcd_config_hook_uid, uvc_thread_id, uvc_event_flag_id;
 static int g_udcd_config_hook_ref, uvc_udcd_driver, uvc_driver_registered, uvc_thread_run;
-static SceUdcdEndpoint endpoints[3];
+static SceUdcdEndpoint endpoints[4];
 static int result(int stage) { return fail_at == stage ? -77 : 0; }
 static void diagnostic_reset(void) {}
 static void diagnostic_record(const char *stage, int value) {(void)stage; (void)value;}
@@ -96,6 +96,10 @@ static int ksceKernelDeleteThread(SceUID id)
 {
 	assert(id == 20 && thread && !event); thread = 0; return 0;
 }
+
+/* Vita Link input is optional: started before register, stopped on unwind. */
+static int vl_input_init(SceUdcdEndpoint *endpoint) { assert(audio && endpoint == &endpoints[3]); return 0; }
+static int vl_input_term(void) { assert(!registered); return 0; }
 
 #include "startup.inc"
 

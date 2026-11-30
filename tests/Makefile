@@ -103,3 +103,22 @@ $(BUILD_DIR)/video-kernel-pool: test_video.c ../src/video.c ../include/video.h .
 
 clean:
 	rm -rf $(BUILD_DIR)
+
+# --- Vita Link fork tests ---------------------------------------------------
+VITASDK_INCLUDE ?= $(VITASDK)/arm-vita-eabi/include
+
+.PHONY: test-vitalink
+test-vitalink: $(BUILD_DIR)/vl-input $(BUILD_DIR)/vl-desc $(BUILD_DIR)/vl-desc-bulk
+	$(BUILD_DIR)/vl-input
+	$(BUILD_DIR)/vl-desc
+	$(BUILD_DIR)/vl-desc-bulk
+
+$(BUILD_DIR)/vl-input: test_vl_input.c ../src/vl_input_core.c ../include/vl_input_core.h ../include/vl_input_proto.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZERS) -I../include test_vl_input.c ../src/vl_input_core.c -o $@
+
+# Uses the real vitasdk udcd.h (after system headers) so the descriptor structs are exact.
+$(BUILD_DIR)/vl-desc: test_vl_descriptors.c ../include/usb_descriptors.h | $(BUILD_DIR)
+	$(CC) -std=gnu11 -Wall -Wno-unused-variable -Wno-unused-function -Wno-missing-braces $(SANITIZERS) -I../include -idirafter $(VITASDK_INCLUDE) test_vl_descriptors.c -o $@
+
+$(BUILD_DIR)/vl-desc-bulk: test_vl_descriptors.c ../include/usb_descriptors.h | $(BUILD_DIR)
+	$(CC) -std=gnu11 -Wall -Wno-unused-variable -Wno-unused-function -Wno-missing-braces $(SANITIZERS) -DVITALINK_INPUT_BULK -I../include -idirafter $(VITASDK_INCLUDE) test_vl_descriptors.c -o $@

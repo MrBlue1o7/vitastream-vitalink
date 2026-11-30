@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include "audio.h"
 #include "diagnostic.h"
+#include "vl_input.h"
 #include "firmware.h"
 #include "firmware_profiles.h"
 #include "usb_descriptors.h"
@@ -404,6 +405,7 @@ static void uvc_udcd_detach(void *user_data)
 {
 	LOG("uvc_udcd_detach\n");
 
+	vl_input_on_detach();
 	uvc_handle_video_abort();
 	uac_audio_request_stop();
 	if (uvc_thread_run) {
@@ -416,6 +418,7 @@ static void uvc_udcd_detach(void *user_data)
 static void uvc_udcd_configure(int usb_version, int desc_count, SceUdcdInterfaceSettings *settings, void *user_data)
 {
 	LOG("uvc_udcd_configure %d %d %p %d\n", usb_version, desc_count, settings, settings->numDescriptors);
+	vl_input_on_configure();
 }
 
 static int uvc_driver_start(int size, void *p, void *user_data)
@@ -429,6 +432,7 @@ static int uvc_driver_stop(int size, void *p, void *user_data)
 {
 	LOG("uvc_driver_stop\n");
 
+	vl_input_on_detach();
 	uvc_handle_video_abort();
 	uac_audio_request_stop();
 	if (uvc_thread_run) {
@@ -440,7 +444,7 @@ static int uvc_driver_stop(int size, void *p, void *user_data)
 
 static SceUdcdDriver uvc_udcd_driver = {
 	.driverName			= UVC_DRIVER_NAME,
-	.numEndpoints			= 3,
+	.numEndpoints			= 4,	/* includes EP0 */
 	.endpoints			= endpoints,
 	.interface			= &interface,
 	.descriptor_hi			= &devdesc_hi,
@@ -1029,6 +1033,10 @@ int module_start(SceSize argc, const void *args)
 		goto err_video_term;
 	}
 
+	/* Wired input is optional: if it cannot start, video/audio still work. */
+	ret = vl_input_init(&endpoints[3]);
+	diagnostic_record("vitalink input init", ret);
+
 	ret = ksceUdcdRegister(&uvc_udcd_driver);
 	diagnostic_record("ksceUdcdRegister " UVC_DRIVER_NAME, ret);
 	if (ret < 0) {
@@ -1053,6 +1061,7 @@ err_unregister:
 	if (ksceUdcdUnregister(&uvc_udcd_driver) >= 0)
 		uvc_driver_registered = 0;
 err_audio_term:
+	vl_input_term();
 	uac_audio_term();
 err_video_term:
 	uvc_video_term();
@@ -1083,6 +1092,8 @@ int module_stop(SceSize argc, const void *args)
 	if (vitastream_screen_restore() < 0)
 		return SCE_KERNEL_STOP_FAIL;
 	if (uvc_video_release() < 0)
+		return SCE_KERNEL_STOP_FAIL;
+	if (vl_input_term() < 0)
 		return SCE_KERNEL_STOP_FAIL;
 
 	ksceUdcdDeactivate();

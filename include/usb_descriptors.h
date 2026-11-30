@@ -19,6 +19,21 @@
 #define STREAM_INTERFACE		1
 #define AUDIO_CONTROL_INTERFACE		2
 #define AUDIO_STREAM_INTERFACE		3
+#define VITALINK_INPUT_INTERFACE	4	/* vendor class, wired controls */
+
+/* Vita Link input OUT endpoint. Interrupt by default; VITALINK_INPUT_BULK=1
+ * builds a bulk fallback in case SceUdcd rejects interrupt OUT on this UDC. */
+#ifdef VITALINK_INPUT_BULK
+#define VL_INPUT_EP_TYPE	USB_ENDPOINT_TYPE_BULK
+#define VL_INPUT_EP_MPS_HI	0x200
+#define VL_INPUT_EP_INTERVAL_HI	0x00
+#define VL_INPUT_EP_INTERVAL_FS	0x00
+#else
+#define VL_INPUT_EP_TYPE	USB_ENDPOINT_TYPE_INTERRUPT
+#define VL_INPUT_EP_MPS_HI	0x40
+#define VL_INPUT_EP_INTERVAL_HI	0x04	/* 2^(4-1) microframes = 1 ms */
+#define VL_INPUT_EP_INTERVAL_FS	0x01	/* 1 ms */
+#endif
 
 #define INTERFACE_CTRL_ID		0
 #define INPUT_TERMINAL_ID		1
@@ -305,10 +320,11 @@ static struct __attribute__((packed)) {
 
 /* Endpoint blocks */
 static
-struct SceUdcdEndpoint endpoints[3] = {
+struct SceUdcdEndpoint endpoints[4] = {
 	{USB_ENDPOINT_OUT, 0, 0, 0},
 	{USB_ENDPOINT_IN, 1, 0, 0},
 	{USB_ENDPOINT_IN, 2, 0, 0},
+	{USB_ENDPOINT_OUT, 3, 0, 0},	/* Vita Link input */
 };
 
 /* Interface */
@@ -316,7 +332,7 @@ static
 struct SceUdcdInterface interface = {
 	.expectNumber		= -1,
 	.interfaceNumber	= 0,
-	.numInterfaces		= 4
+	.numInterfaces		= 5
 };
 
 /* String descriptors */
@@ -355,7 +371,7 @@ struct SceUdcdDeviceDescriptor devdesc_hi = {
 
 /* Hi-Speed endpoint descriptors */
 static
-struct SceUdcdEndpointDescriptor endpdesc_hi[3] = {
+struct SceUdcdEndpointDescriptor endpdesc_hi[4] = {
 	/* Video Streaming endpoints */
 	{
 		USB_DT_ENDPOINT_SIZE,
@@ -378,6 +394,17 @@ struct SceUdcdEndpointDescriptor endpdesc_hi[3] = {
 		(unsigned char *)audio_endpoint_descriptors,
 		sizeof(audio_endpoint_descriptors)
 	},
+	/* Vita Link input endpoint (plain 7-byte descriptor, no extra) */
+	{
+		USB_DT_ENDPOINT_SIZE,
+		USB_DT_ENDPOINT,
+		USB_ENDPOINT_OUT | 0x03,		/* logical; SceUdcd assigns the host address */
+		VL_INPUT_EP_TYPE,
+		VL_INPUT_EP_MPS_HI,
+		VL_INPUT_EP_INTERVAL_HI,
+		NULL,
+		0
+	},
 	{
 		0,
 	}
@@ -385,7 +412,7 @@ struct SceUdcdEndpointDescriptor endpdesc_hi[3] = {
 
 /* Hi-Speed interface descriptor */
 static
-struct SceUdcdInterfaceDescriptor interdesc_hi[6] = {
+struct SceUdcdInterfaceDescriptor interdesc_hi[7] = {
 	{	/* Standard Video Control Interface Descriptor */
 		USB_DT_INTERFACE_SIZE,
 		USB_DT_INTERFACE,
@@ -457,6 +484,20 @@ struct SceUdcdInterfaceDescriptor interdesc_hi[6] = {
 		(unsigned char *)audio_streaming_descriptors,
 		sizeof(audio_streaming_descriptors)
 	},
+	{	/* Vita Link input: vendor-specific, one OUT endpoint */
+		USB_DT_INTERFACE_SIZE,
+		USB_DT_INTERFACE,
+		VITALINK_INPUT_INTERFACE,
+		0,
+		1,
+		0xFF,				/* bInterfaceClass: vendor specific */
+		'V',				/* bInterfaceSubClass: Vita Link */
+		'L',				/* bInterfaceProtocol */
+		0,
+		&endpdesc_hi[2],
+		NULL,
+		0
+	},
 	{
 		0
 	}
@@ -464,16 +505,17 @@ struct SceUdcdInterfaceDescriptor interdesc_hi[6] = {
 
 /* Hi-Speed settings */
 static
-struct SceUdcdInterfaceSettings settings_hi[4] = {
+struct SceUdcdInterfaceSettings settings_hi[5] = {
 	{&interdesc_hi[0], 0, 1},
 	{&interdesc_hi[1], 0, 1},
 	{&interdesc_hi[2], 0, 1},
 	{&interdesc_hi[3], 0, 2},
+	{&interdesc_hi[5], 0, 1},	/* Vita Link input */
 };
 
 #define UAC_CONFIG_DESCRIPTOR_LENGTH					\
-	(USB_DT_CONFIG_SIZE + 5 * USB_DT_INTERFACE_SIZE +		\
-	 2 * USB_DT_ENDPOINT_SIZE +					\
+	(USB_DT_CONFIG_SIZE + 6 * USB_DT_INTERFACE_SIZE +		\
+	 3 * USB_DT_ENDPOINT_SIZE +					\
 	 sizeof(video_control_descriptors) +				\
 	 sizeof(video_streaming_descriptors) +				\
 	 sizeof(audio_interface_association_descriptor) +		\
@@ -481,7 +523,7 @@ struct SceUdcdInterfaceSettings settings_hi[4] = {
 	 sizeof(audio_streaming_descriptors) +				\
 	 sizeof(audio_endpoint_descriptors))
 
-_Static_assert(UAC_CONFIG_DESCRIPTOR_LENGTH == 380,
+_Static_assert(UAC_CONFIG_DESCRIPTOR_LENGTH == 396,	/* 380 stock + 9 (if4) + 7 (OUT ep) */
 	"unexpected source configuration descriptor length");
 
 /* Hi-Speed configuration descriptor */
@@ -490,7 +532,7 @@ struct SceUdcdConfigDescriptor confdesc_hi = {
 	USB_DT_CONFIG_SIZE,
 	USB_DT_CONFIG,
 	UAC_CONFIG_DESCRIPTOR_LENGTH,	/* wTotalLength; UVC IAD added by hook */
-	4,			/* bNumInterfaces */
+	5,			/* bNumInterfaces (4 stock + Vita Link input) */
 	1,			/* bConfigurationValue */
 	0,			/* iConfiguration */
 	0x80,			/* bmAttributes */
@@ -530,7 +572,7 @@ struct SceUdcdDeviceDescriptor devdesc_full = {
 
 /* Full-Speed endpoint descriptors */
 static
-struct SceUdcdEndpointDescriptor endpdesc_full[3] = {
+struct SceUdcdEndpointDescriptor endpdesc_full[4] = {
 	/* Video Streaming endpoints */
 	{
 		USB_DT_ENDPOINT_SIZE,
@@ -553,6 +595,17 @@ struct SceUdcdEndpointDescriptor endpdesc_full[3] = {
 		(unsigned char *)audio_endpoint_descriptors,
 		sizeof(audio_endpoint_descriptors)
 	},
+	/* Vita Link input endpoint (plain 7-byte descriptor, no extra) */
+	{
+		USB_DT_ENDPOINT_SIZE,
+		USB_DT_ENDPOINT,
+		USB_ENDPOINT_OUT | 0x03,		/* logical; SceUdcd assigns the host address */
+		VL_INPUT_EP_TYPE,
+		0x40,
+		VL_INPUT_EP_INTERVAL_FS,
+		NULL,
+		0
+	},
 	{
 		0,
 	}
@@ -560,7 +613,7 @@ struct SceUdcdEndpointDescriptor endpdesc_full[3] = {
 
 /* Full-Speed interface descriptor */
 static
-struct SceUdcdInterfaceDescriptor interdesc_full[6] = {
+struct SceUdcdInterfaceDescriptor interdesc_full[7] = {
 	{	/* Standard Video Control Interface Descriptor */
 		USB_DT_INTERFACE_SIZE,
 		USB_DT_INTERFACE,
@@ -632,6 +685,20 @@ struct SceUdcdInterfaceDescriptor interdesc_full[6] = {
 		(unsigned char *)audio_streaming_descriptors,
 		sizeof(audio_streaming_descriptors)
 	},
+	{	/* Vita Link input: vendor-specific, one OUT endpoint */
+		USB_DT_INTERFACE_SIZE,
+		USB_DT_INTERFACE,
+		VITALINK_INPUT_INTERFACE,
+		0,
+		1,
+		0xFF,				/* bInterfaceClass: vendor specific */
+		'V',				/* bInterfaceSubClass: Vita Link */
+		'L',				/* bInterfaceProtocol */
+		0,
+		&endpdesc_full[2],
+		NULL,
+		0
+	},
 	{
 		0
 	}
@@ -639,11 +706,12 @@ struct SceUdcdInterfaceDescriptor interdesc_full[6] = {
 
 /* Full-Speed settings */
 static
-struct SceUdcdInterfaceSettings settings_full[4] = {
+struct SceUdcdInterfaceSettings settings_full[5] = {
 	{&interdesc_full[0], 0, 1},
 	{&interdesc_full[1], 0, 1},
 	{&interdesc_full[2], 0, 1},
 	{&interdesc_full[3], 0, 2},
+	{&interdesc_full[5], 0, 1},	/* Vita Link input */
 };
 
 /* Full-Speed configuration descriptor */
@@ -652,7 +720,7 @@ struct SceUdcdConfigDescriptor confdesc_full = {
 	USB_DT_CONFIG_SIZE,
 	USB_DT_CONFIG,
 	UAC_CONFIG_DESCRIPTOR_LENGTH,	/* wTotalLength; UVC IAD added by hook */
-	4,			/* bNumInterfaces */
+	5,			/* bNumInterfaces (4 stock + Vita Link input) */
 	1,			/* bConfigurationValue */
 	0,			/* iConfiguration */
 	0x80,			/* bmAttributes */
