@@ -1,3 +1,76 @@
+# vitastream-vitalink
+
+A fork of [vitastream](https://github.com/devnoname120/vitastream) 2.3 that adds
+**wired controller input** to the plugin, for use with
+[Vita Link](https://github.com/MrBlue1o7/VitaLink) on the Steam Deck.
+
+Video and audio work exactly as in upstream vitastream. The fork adds a fifth
+USB interface, so the host can send buttons, sticks and touch to the Vita over
+the same cable that carries the picture and sound.
+
+## What the fork adds
+
+- **Vendor input interface.** Interface 4 (class `0xFF`, subclass `'V'`,
+  protocol `'L'`) with one 64-byte interrupt OUT endpoint. Interfaces 0-3
+  (UVC video, UAC1 audio) are serialized exactly as in upstream.
+- **Input injection.** Packets are applied through
+  [vitacompanion](https://github.com/devnoname120/vitacompanion)'s kernel API
+  (`VitaCompanionKernel`, resolved at run time), so there is a single owner of
+  the emulated controller and no conflict with vitacompanion itself.
+- **Watchdog.** If no packet arrives for 250 ms, or USB is detached, every
+  button and touch is released.
+- **Backlight request.** Byte 19 of the packet asks the plugin to switch the
+  panel backlight off or on while streaming (the same path as
+  `vitastream.cfg` `screen=off`). The Vita never sleeps or shows the lock
+  screen because of it, and the backlight always returns when streaming stops,
+  the cable is pulled or packets stop for one second. Requires `bcdDevice`
+  `0x0101` or newer.
+
+The packet layout is defined in [`include/vl_input_proto.h`](include/vl_input_proto.h)
+and documented in [docs/vitalink-protocol.md](docs/vitalink-protocol.md).
+
+## Requirements
+
+- PS Vita / PS TV on 3.60-3.74 with HENkaku/Ensō and taiHEN
+- [vitacompanion](https://github.com/devnoname120/vitacompanion) 1.11 (needed for input injection)
+- A host that speaks the protocol, such as Vita Link
+
+## Installation
+
+1. Copy `vitastream_vitalink.skprx` from the
+   [releases](https://github.com/MrBlue1o7/vitastream-vitalink/releases) to `ur0:tai/`.
+2. In `ur0:tai/config.txt`, under `*KERNEL`, replace the `vitastream.skprx` line with
+   `ur0:tai/vitastream_vitalink.skprx` (load only one of the two).
+3. Optionally copy `vitastream.cfg` next to it, then reboot the Vita.
+
+To go back, restore the original `vitastream.skprx` line and reboot. If the
+Vita ever fails to boot after a plugin change, hold **L** while powering on to
+skip plugins, then fix `config.txt` with VitaShell.
+
+## Building
+
+Requires [VitaSDK](https://vitasdk.org).
+
+```sh
+make vitastream.skprx VIDEO_KERNEL_POOL=1     # release build
+./build_vitalink.sh out/                      # all variants (release, diagnostic, bulk)
+make -C tests test-vitalink                   # host unit tests for the input path (needs $VITASDK)
+```
+
+## Credits
+
+- [Xerpi](https://github.com/xerpi) for [vita-udcd-uvc](https://github.com/xerpi/vita-udcd-uvc), the original USB video plugin
+- [devnoname120](https://github.com/devnoname120) for vitastream and vitacompanion
+- The HENkaku, taiHEN and VitaSDK teams
+
+## License
+
+GPL-3.0, the same as upstream vitastream. See [LICENSE](LICENSE).
+
+---
+
+*The upstream vitastream README follows.*
+
 # vitastream
 
 USB video and audio streaming for PS Vita, based on
