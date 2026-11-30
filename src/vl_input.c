@@ -21,6 +21,9 @@
 #include <string.h>
 
 #include "diagnostic.h"
+#ifdef DIAGNOSTIC
+#include <psp2kern/ctrl.h>
+#endif
 #include "vl_input.h"
 #include "vl_input_core.h"
 
@@ -127,6 +130,55 @@ static int resolve_vitacompanion(uint64_t now)
 	return 1;
 }
 
+#ifdef DIAGNOSTIC
+/* Button trace (diagnostic builds only): logs the buttons each packet asks for and,
+ * every input tick, what SceCtrl's kernel view reports when it changes - including
+ * the Vita's own physical buttons, so Deck LB/RB can be compared with real L/R. */
+#define VL_TRACE_MAX		240
+#define SCECTRL_NID_PEEK_POSITIVE	0xEA1D3A34	/* ksceCtrlPeekBufferPositive */
+static int g_trace_n, g_peek_state;	/* g_peek_state: 0 unresolved, 1 ok, -1 unavailable */
+static uint32_t g_trace_wanted = 0xFFFFFFFFu, g_trace_seen = 0xFFFFFFFFu;
+static int (*g_peek)(int, SceCtrlData *, int);
+
+static void trace_wanted(uint32_t buttons)
+{
+	if (buttons == g_trace_wanted || g_trace_n >= VL_TRACE_MAX)
+		return;
+	g_trace_wanted = buttons;
+	g_trace_n++;
+	diagnostic_record("vitalink trace: packet buttons", (int)buttons);
+}
+
+static void trace_tick(void)
+{
+	SceCtrlData d;
+	uintptr_t f = 0;
+
+	if (g_trace_n >= VL_TRACE_MAX || g_peek_state < 0)
+		return;
+	if (!g_peek_state) {
+		if (module_get_export_func(KERNEL_PID, "SceCtrl", TAI_ANY_LIBRARY, SCECTRL_NID_PEEK_POSITIVE, &f) < 0) {
+			g_peek_state = -1;
+			diagnostic_record("vitalink trace: SceCtrl peek unavailable", 0);
+			return;
+		}
+		g_peek = (int (*)(int, SceCtrlData *, int))f;
+		g_peek_state = 1;
+	}
+	memset(&d, 0, sizeof(d));
+	if (g_peek(0, &d, 1) < 0)
+		return;
+	if (d.buttons == g_trace_seen)
+		return;
+	g_trace_seen = d.buttons;
+	g_trace_n++;
+	diagnostic_record("vitalink trace: SceCtrl kernel sees", (int)d.buttons);
+}
+#else
+static inline void trace_wanted(uint32_t buttons) { (void)buttons; }
+static inline void trace_tick(void) { }
+#endif
+
 static void release_all(void)
 {
 	if (g_ops_ready && !vl_input_state_is_neutral(&g_applied))
@@ -177,6 +229,7 @@ static void handle_packet(uint64_t now, uint64_t *last_rx)
 		g_dropped_no_vc++;
 		return;
 	}
+	trace_wanted(wanted.buttons);
 	vl_input_apply(&g_ops, &g_applied, &wanted);
 }
 
@@ -210,6 +263,7 @@ static int input_thread(SceSize args, void *argp)
 			release_all();
 			last_rx = now;
 		}
+		trace_tick();
 		if (g_configured && !g_in_flight)
 			arm_recv();	/* on failure we retry next tick (20 ms) */
 
