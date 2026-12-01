@@ -32,20 +32,30 @@ and documented in [docs/vitalink-protocol.md](docs/vitalink-protocol.md).
 ## Requirements
 
 - PS Vita / PS TV on 3.60-3.74 with HENkaku/Ensō and taiHEN
-- [vitacompanion](https://github.com/devnoname120/vitacompanion) 1.11 (needed for input injection)
+- [vitacompanion 1.11](https://github.com/devnoname120/vitacompanion/releases/tag/1.11) (needed for input injection)
 - A host that speaks the protocol, such as Vita Link
 
 ## Installation
 
 1. Copy `vitastream_vitalink.skprx` from the
-   [releases](https://github.com/MrBlue1o7/vitastream-vitalink/releases) to `ur0:tai/`.
-2. In `ur0:tai/config.txt`, under `*KERNEL`, replace the `vitastream.skprx` line with
-   `ur0:tai/vitastream_vitalink.skprx` (load only one of the two).
+   [releases](https://github.com/MrBlue1o7/vitastream-vitalink/releases) to `ur0:tai/`
+   with [VitaShell](https://github.com/TheOfficialFloW/VitaShell):
+   - **USB:** in VitaShell press Select to start USB mode, then copy the file from your computer into `ur0:tai/`.
+   - **FTP:** in VitaShell press Start, turn FTP on, and upload the file to `ur0:tai/` with an FTP client.
+2. In `ur0:tai/config.txt`, under `*KERNEL`, replace the `vitastream.skprx` line
+   (or any `udcd_uvc.skprx` line) with `ur0:tai/vitastream_vitalink.skprx`. Load only one of them.
 3. Optionally copy `vitastream.cfg` next to it, then reboot the Vita.
 
-To go back, restore the original `vitastream.skprx` line and reboot. If the
-Vita ever fails to boot after a plugin change, hold **L** while powering on to
-skip plugins, then fix `config.txt` with VitaShell.
+To go back, comment out or remove that `config.txt` line, restore a stock
+`vitastream.skprx` line if you use one, and reboot. If the Vita ever fails to
+boot after a plugin change, hold **L** while powering on to skip plugins, then
+fix `config.txt` with VitaShell.
+
+A longer safety and uninstall note, including what the plugin does and does not
+do, is in the [Vita Link README](https://github.com/MrBlue1o7/VitaLink#safety-and-uninstall).
+
+Please file bugs here or, if the Deck app is also involved, on
+[Vita Link](https://github.com/MrBlue1o7/VitaLink/issues).
 
 ## Building
 
