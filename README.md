@@ -25,6 +25,11 @@ the same cable that carries the picture and sound.
   screen because of it, and the backlight always returns when streaming stops,
   the cable is pulled or packets stop for one second. Requires `bcdDevice`
   `0x0101` or newer.
+- **Mirror mode** (`VITALINK_MIRROR=1`, `bcdDevice` `0x0102`, experimental). An
+  alternate setting on the vendor interface lets the host send its screen to the
+  Vita: 480x272 RGB565 frames on the same OUT endpoint, converted into the panel
+  buffer the Vita is already showing, with the controller state returned over EP0.
+  See [docs/mirror.md](docs/mirror.md). The default build does not offer it.
 
 The packet layout is defined in [`include/vl_input_proto.h`](include/vl_input_proto.h)
 and documented in [docs/vitalink-protocol.md](docs/vitalink-protocol.md).
@@ -63,9 +68,16 @@ Requires [VitaSDK](https://vitasdk.org).
 
 ```sh
 make vitastream.skprx VIDEO_KERNEL_POOL=1     # release build
+make vitastream.skprx VIDEO_KERNEL_POOL=1 VITALINK_MIRROR=1   # + mirror mode
 ./build_vitalink.sh out/                      # all variants (release, diagnostic, bulk)
-make -C tests test-vitalink                   # host unit tests for the input path (needs $VITASDK)
+make -C tests test                            # host tests: video, audio, USB, config, installer
+make -C tests test-vitalink-core              # input core, protocol vectors, mirror core (no VitaSDK)
+make -C tests test-vitalink                   # the same, plus descriptor tests when VitaSDK is present
 ```
+
+CI runs the first two on every push. The installer's config editor is described in
+[docs/vita-installer.md](docs/vita-installer.md); the shared packet vectors in
+[docs/vitalink-protocol.md](docs/vitalink-protocol.md).
 
 ## Credits
 

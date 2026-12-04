@@ -5,7 +5,7 @@ BUILD_DIR ?= .build
 
 .PHONY: test clean
 
-test: $(BUILD_DIR)/video-double $(BUILD_DIR)/video-single $(BUILD_DIR)/video-kernel-pool $(BUILD_DIR)/shutdown $(BUILD_DIR)/pacing $(BUILD_DIR)/firmware $(BUILD_DIR)/startup $(BUILD_DIR)/conversion $(BUILD_DIR)/usb-recovery $(BUILD_DIR)/usb-start $(BUILD_DIR)/audio-backend $(BUILD_DIR)/config $(BUILD_DIR)/settings-oled $(BUILD_DIR)/settings-lcd $(BUILD_DIR)/audio-relay $(BUILD_DIR)/audio-route
+test: $(BUILD_DIR)/video-double $(BUILD_DIR)/video-single $(BUILD_DIR)/video-kernel-pool $(BUILD_DIR)/shutdown $(BUILD_DIR)/pacing $(BUILD_DIR)/firmware $(BUILD_DIR)/startup $(BUILD_DIR)/conversion $(BUILD_DIR)/usb-recovery $(BUILD_DIR)/usb-start $(BUILD_DIR)/audio-backend $(BUILD_DIR)/config $(BUILD_DIR)/settings-oled $(BUILD_DIR)/settings-lcd $(BUILD_DIR)/audio-relay $(BUILD_DIR)/audio-route $(BUILD_DIR)/tai-config
 	$(BUILD_DIR)/video-double
 	$(BUILD_DIR)/video-single
 	$(BUILD_DIR)/video-kernel-pool
@@ -22,6 +22,7 @@ test: $(BUILD_DIR)/video-double $(BUILD_DIR)/video-single $(BUILD_DIR)/video-ker
 	$(BUILD_DIR)/settings-lcd
 	$(BUILD_DIR)/audio-relay
 	$(BUILD_DIR)/audio-route
+	$(BUILD_DIR)/tai-config
 
 $(BUILD_DIR)/audio-route: test_audio_route.c ../src/audio_route.c ../include/audio_route.h stubs/taihen.h stubs/psp2kern/kernel/threadmgr/fast_mutex.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(SANITIZERS) -pthread -Istubs -I../include test_audio_route.c -o $@
@@ -105,16 +106,42 @@ clean:
 	rm -rf $(BUILD_DIR)
 
 # --- Vita Link fork tests ---------------------------------------------------
+# test-vitalink-core needs no VitaSDK: it covers the input core, the shared
+# protocol conformance vectors and the installer's config.txt editor.
+# The descriptor tests need the real VitaSDK udcd.h, and skip without it.
 VITASDK_INCLUDE ?= $(VITASDK)/arm-vita-eabi/include
 
-.PHONY: test-vitalink
-test-vitalink: $(BUILD_DIR)/vl-input $(BUILD_DIR)/vl-desc $(BUILD_DIR)/vl-desc-bulk
+.PHONY: test-vitalink test-vitalink-core
+
+test-vitalink-core: $(BUILD_DIR)/vl-input $(BUILD_DIR)/vl-protocol $(BUILD_DIR)/vl-mirror
 	$(BUILD_DIR)/vl-input
+	$(BUILD_DIR)/vl-protocol
+	$(BUILD_DIR)/vl-mirror
+
+ifeq ($(wildcard $(VITASDK_INCLUDE)/psp2kern/udcd.h),)
+test-vitalink: test-vitalink-core
+	@echo "skip: descriptor tests need VitaSDK (no psp2kern/udcd.h under $(VITASDK_INCLUDE))"
+else
+test-vitalink: test-vitalink-core $(BUILD_DIR)/vl-desc $(BUILD_DIR)/vl-desc-bulk $(BUILD_DIR)/vl-desc-mirror
 	$(BUILD_DIR)/vl-desc
 	$(BUILD_DIR)/vl-desc-bulk
+	$(BUILD_DIR)/vl-desc-mirror
+endif
 
 $(BUILD_DIR)/vl-input: test_vl_input.c ../src/vl_input_core.c ../include/vl_input_core.h ../include/vl_input_proto.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(SANITIZERS) -I../include test_vl_input.c ../src/vl_input_core.c -o $@
+
+$(BUILD_DIR)/protocol-vectors.inc: protocol-vectors.json gen_protocol_vectors.py | $(BUILD_DIR)
+	python3 gen_protocol_vectors.py protocol-vectors.json $@
+
+$(BUILD_DIR)/vl-protocol: test_vl_protocol.c ../src/vl_input_core.c ../include/vl_input_core.h ../include/vl_input_proto.h $(BUILD_DIR)/protocol-vectors.inc | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZERS) -I../include -I$(BUILD_DIR) test_vl_protocol.c ../src/vl_input_core.c -o $@
+
+$(BUILD_DIR)/tai-config: test_tai_config.c ../src/tai_config.c ../include/tai_config.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZERS) -I../include test_tai_config.c ../src/tai_config.c -o $@
+
+$(BUILD_DIR)/vl-mirror: test_vl_mirror.c ../src/vl_mirror_core.c ../include/vl_mirror_core.h ../include/vl_mirror_proto.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZERS) -I../include test_vl_mirror.c ../src/vl_mirror_core.c -o $@
 
 # Uses the real vitasdk udcd.h (after system headers) so the descriptor structs are exact.
 $(BUILD_DIR)/vl-desc: test_vl_descriptors.c ../include/usb_descriptors.h | $(BUILD_DIR)
@@ -122,3 +149,7 @@ $(BUILD_DIR)/vl-desc: test_vl_descriptors.c ../include/usb_descriptors.h | $(BUI
 
 $(BUILD_DIR)/vl-desc-bulk: test_vl_descriptors.c ../include/usb_descriptors.h | $(BUILD_DIR)
 	$(CC) -std=gnu11 -Wall -Wno-unused-variable -Wno-unused-function -Wno-missing-braces $(SANITIZERS) -DVITALINK_INPUT_BULK -I../include -idirafter $(VITASDK_INCLUDE) test_vl_descriptors.c -o $@
+
+# Mirror mode adds an alternate setting and one bulk endpoint to interface 4.
+$(BUILD_DIR)/vl-desc-mirror: test_vl_descriptors.c ../include/usb_descriptors.h | $(BUILD_DIR)
+	$(CC) -std=gnu11 -Wall -Wno-unused-variable -Wno-unused-function -Wno-missing-braces $(SANITIZERS) -DVITALINK_MIRROR -I../include -idirafter $(VITASDK_INCLUDE) test_vl_descriptors.c -o $@

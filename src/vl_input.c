@@ -66,6 +66,7 @@ static struct vl_input_state g_applied;
 static unsigned int g_packets, g_bad_packets, g_dropped_no_vc, g_seq_gaps, g_watchdog_releases;
 static int g_logged_first_packet, g_logged_arm_error, g_logged_armed;
 static uint16_t g_last_seq;
+static volatile int g_paused;	/* mirror mode owns the OUT endpoint */
 
 static void rx_complete(SceUdcdDeviceRequest *req)
 {
@@ -267,12 +268,18 @@ static int input_thread(SceSize args, void *argp)
 			last_rx = now;
 		}
 		trace_tick();
-		if (g_configured && !g_in_flight)
+		if (g_paused) {
+			/* Mirror mode: the other module owns this endpoint. */
+			cancel_pending();
+			release_all();
+			last_rx = now;
+		} else if (g_configured && !g_in_flight) {
 			arm_recv();	/* on failure we retry next tick (20 ms) */
+		}
 
 		if (now - last_rx > VL_INPUT_DISPLAY_TIMEOUT_US)	/* host gone: panel back on */
 			vitastream_screen_request(VL_INPUT_DISPLAY_DEFAULT);
-		if (g_ops_ready && vl_input_watchdog_expired(&g_applied, now, last_rx)) {
+		if (!g_paused && g_ops_ready && vl_input_watchdog_expired(&g_applied, now, last_rx)) {
 			release_all();
 			g_watchdog_releases++;
 		}
@@ -310,6 +317,18 @@ void vl_input_on_detach(void)
 		return;
 	g_configured = 0;
 	ksceKernelSetEventFlag(g_evf, EV_DETACHED);
+}
+
+void vl_input_set_paused(int paused)
+{
+	g_paused = paused ? 1 : 0;
+	if (g_evf >= 0)
+		ksceKernelSetEventFlag(g_evf, EV_CONFIGURED);	/* wake the thread to act on it */
+}
+
+int vl_input_paused(void)
+{
+	return g_paused;
 }
 
 int vl_input_init(SceUdcdEndpoint *endpoint)

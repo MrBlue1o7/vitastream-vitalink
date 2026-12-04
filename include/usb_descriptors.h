@@ -35,6 +35,28 @@
 #define VL_INPUT_EP_INTERVAL_FS	0x01	/* 1 ms */
 #endif
 
+/*
+ * Mirror mode (VITALINK_MIRROR=1, bcdDevice 0x0102). Alternate setting 1 of the vendor interface
+ * carries the Deck's screen: the same endpoint number as the control packets, but bulk and larger,
+ * which is exactly what an alternate setting is for. The interface and endpoint descriptors below
+ * exist in every build; only the alternate-setting table decides whether a host can select them,
+ * so a default build serializes precisely what it did before.
+ */
+#define VL_MIRROR_ALTERNATE	1
+#define VL_MIRROR_EP_TYPE	USB_ENDPOINT_TYPE_BULK
+#define VL_MIRROR_EP_MPS_HI	0x200
+#define VL_MIRROR_EP_MPS_FS	0x40
+
+#ifdef VITALINK_MIRROR
+#define VL_DEVICE_BCD		0x0102	/* mirror mode: frames to the Vita, controller state over EP0 */
+#define VL_MIRROR_SETTINGS	2	/* alternate settings 0 and 1 exist on interface 4 */
+#define VL_MIRROR_BYTES		(USB_DT_INTERFACE_SIZE + USB_DT_ENDPOINT_SIZE)
+#else
+#define VL_DEVICE_BCD		0x0101	/* display request (packet byte 19) */
+#define VL_MIRROR_SETTINGS	1
+#define VL_MIRROR_BYTES		0
+#endif
+
 #define INTERFACE_CTRL_ID		0
 #define INPUT_TERMINAL_ID		1
 #define OUTPUT_TERMINAL_ID		2
@@ -362,7 +384,7 @@ struct SceUdcdDeviceDescriptor devdesc_hi = {
 	64,				/* bMaxPacketSize0 */
 	0,				/* idProduct */
 	0,				/* idVendor */
-	0x101,				/* bcdDevice: 0x0101 = Vita Link display request (packet byte 19) */
+	VL_DEVICE_BCD,			/* 0x0101 display request, 0x0102 also mirror mode */
 	0,				/* iManufacturer */
 	2,				/* iProduct */
 	3,				/* iSerialNumber */
@@ -371,7 +393,7 @@ struct SceUdcdDeviceDescriptor devdesc_hi = {
 
 /* Hi-Speed endpoint descriptors */
 static
-struct SceUdcdEndpointDescriptor endpdesc_hi[4] = {
+struct SceUdcdEndpointDescriptor endpdesc_hi[5] = {
 	/* Video Streaming endpoints */
 	{
 		USB_DT_ENDPOINT_SIZE,
@@ -405,6 +427,17 @@ struct SceUdcdEndpointDescriptor endpdesc_hi[4] = {
 		NULL,
 		0
 	},
+	/* Vita Link mirror: the same endpoint as alternate setting 1, bulk and full-size */
+	{
+		USB_DT_ENDPOINT_SIZE,
+		USB_DT_ENDPOINT,
+		USB_ENDPOINT_OUT | 0x03,
+		VL_MIRROR_EP_TYPE,
+		VL_MIRROR_EP_MPS_HI,
+		0x00,
+		NULL,
+		0
+	},
 	{
 		0,
 	}
@@ -412,7 +445,7 @@ struct SceUdcdEndpointDescriptor endpdesc_hi[4] = {
 
 /* Hi-Speed interface descriptor */
 static
-struct SceUdcdInterfaceDescriptor interdesc_hi[7] = {
+struct SceUdcdInterfaceDescriptor interdesc_hi[8] = {
 	{	/* Standard Video Control Interface Descriptor */
 		USB_DT_INTERFACE_SIZE,
 		USB_DT_INTERFACE,
@@ -498,6 +531,20 @@ struct SceUdcdInterfaceDescriptor interdesc_hi[7] = {
 		NULL,
 		0
 	},
+	{	/* Vita Link mirror: alternate setting 1 of the same vendor interface */
+		USB_DT_INTERFACE_SIZE,
+		USB_DT_INTERFACE,
+		VITALINK_INPUT_INTERFACE,
+		VL_MIRROR_ALTERNATE,
+		1,
+		0xFF,
+		'V',
+		'L',
+		0,
+		&endpdesc_hi[3],
+		NULL,
+		0
+	},
 	{
 		0
 	}
@@ -510,7 +557,7 @@ struct SceUdcdInterfaceSettings settings_hi[5] = {
 	{&interdesc_hi[1], 0, 1},
 	{&interdesc_hi[2], 0, 1},
 	{&interdesc_hi[3], 0, 2},
-	{&interdesc_hi[5], 0, 1},	/* Vita Link input */
+	{&interdesc_hi[5], 0, VL_MIRROR_SETTINGS},	/* Vita Link input (+ mirror alternate) */
 };
 
 #define UAC_CONFIG_DESCRIPTOR_LENGTH					\
@@ -521,9 +568,10 @@ struct SceUdcdInterfaceSettings settings_hi[5] = {
 	 sizeof(audio_interface_association_descriptor) +		\
 	 sizeof(audio_control_descriptors) +				\
 	 sizeof(audio_streaming_descriptors) +				\
-	 sizeof(audio_endpoint_descriptors))
+	 sizeof(audio_endpoint_descriptors) +				\
+	 VL_MIRROR_BYTES)
 
-_Static_assert(UAC_CONFIG_DESCRIPTOR_LENGTH == 396,	/* 380 stock + 9 (if4) + 7 (OUT ep) */
+_Static_assert(UAC_CONFIG_DESCRIPTOR_LENGTH == 396 + VL_MIRROR_BYTES,
 	"unexpected source configuration descriptor length");
 
 /* Hi-Speed configuration descriptor */
@@ -563,7 +611,7 @@ struct SceUdcdDeviceDescriptor devdesc_full = {
 	0x40,				/* bMaxPacketSize0 */
 	0,				/* idProduct */
 	0,				/* idVendor */
-	0x101,				/* bcdDevice: 0x0101 = Vita Link display request (packet byte 19) */
+	VL_DEVICE_BCD,			/* 0x0101 display request, 0x0102 also mirror mode */
 	0,				/* iManufacturer */
 	2,				/* iProduct */
 	3,				/* iSerialNumber */
@@ -572,7 +620,7 @@ struct SceUdcdDeviceDescriptor devdesc_full = {
 
 /* Full-Speed endpoint descriptors */
 static
-struct SceUdcdEndpointDescriptor endpdesc_full[4] = {
+struct SceUdcdEndpointDescriptor endpdesc_full[5] = {
 	/* Video Streaming endpoints */
 	{
 		USB_DT_ENDPOINT_SIZE,
@@ -606,6 +654,17 @@ struct SceUdcdEndpointDescriptor endpdesc_full[4] = {
 		NULL,
 		0
 	},
+	/* Vita Link mirror: the same endpoint as alternate setting 1, bulk and full-size */
+	{
+		USB_DT_ENDPOINT_SIZE,
+		USB_DT_ENDPOINT,
+		USB_ENDPOINT_OUT | 0x03,
+		VL_MIRROR_EP_TYPE,
+		VL_MIRROR_EP_MPS_FS,
+		0x00,
+		NULL,
+		0
+	},
 	{
 		0,
 	}
@@ -613,7 +672,7 @@ struct SceUdcdEndpointDescriptor endpdesc_full[4] = {
 
 /* Full-Speed interface descriptor */
 static
-struct SceUdcdInterfaceDescriptor interdesc_full[7] = {
+struct SceUdcdInterfaceDescriptor interdesc_full[8] = {
 	{	/* Standard Video Control Interface Descriptor */
 		USB_DT_INTERFACE_SIZE,
 		USB_DT_INTERFACE,
@@ -699,6 +758,20 @@ struct SceUdcdInterfaceDescriptor interdesc_full[7] = {
 		NULL,
 		0
 	},
+	{	/* Vita Link mirror: alternate setting 1 of the same vendor interface */
+		USB_DT_INTERFACE_SIZE,
+		USB_DT_INTERFACE,
+		VITALINK_INPUT_INTERFACE,
+		VL_MIRROR_ALTERNATE,
+		1,
+		0xFF,
+		'V',
+		'L',
+		0,
+		&endpdesc_full[3],
+		NULL,
+		0
+	},
 	{
 		0
 	}
@@ -711,7 +784,7 @@ struct SceUdcdInterfaceSettings settings_full[5] = {
 	{&interdesc_full[1], 0, 1},
 	{&interdesc_full[2], 0, 1},
 	{&interdesc_full[3], 0, 2},
-	{&interdesc_full[5], 0, 1},	/* Vita Link input */
+	{&interdesc_full[5], 0, VL_MIRROR_SETTINGS},	/* Vita Link input (+ mirror alternate) */
 };
 
 /* Full-Speed configuration descriptor */

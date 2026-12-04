@@ -10,4 +10,9 @@ void vl_input_on_configure(void);		/* driver configured: arm OUT endpoint */
 void vl_input_on_attach(void);			/* cable attached (also after a replug): arm OUT endpoint */
 void vl_input_on_detach(void);			/* cable/stop/suspend: release everything now */
 
+/* Mirror mode takes the OUT endpoint over. While paused the input thread cancels its pending
+ * request, releases everything it pressed, and stops arming until resumed. */
+void vl_input_set_paused(int paused);
+int vl_input_paused(void);
+
 #endif

@@ -44,6 +44,46 @@ current state as a keepalive (Vita Link uses 100 ms).
 
 Packets shorter than 52 bytes or with a wrong magic or version are ignored.
 
+## Conformance vectors
+
+[`tests/protocol-vectors.json`](../tests/protocol-vectors.json) is the shared
+definition of the wire format. The plugin's `tests/test_vl_protocol.c` compiles
+it (through `gen_protocol_vectors.py`) and checks the Vita-side parser in
+`src/vl_input_core.c` against it; the Deck app's
+`deck/tests/test_protocol_vectors.py` builds the same bytes and checks that its
+encoder in `deck/vitalink_usbinput.py` produces them exactly. Neither side keeps
+a hand-written byte dump that could drift from this document.
+
+Run the plugin side without VitaSDK:
+
+```sh
+make -C tests test-vitalink-core
+```
+
+Senders must:
+
+- send full 64-byte packets; the 52-byte minimum is a receiver tolerance for
+  older or partial writes, not a licence to truncate;
+- write `length = 64`, increment `seq` by one per packet, mask `buttons` to
+  `0x1FFFF`, keep touch coordinates within 0..1919 x 0..1087, use only 0, 1 or 2
+  in the display byte, and write zero in every reserved byte.
+
+Receivers of version 1 must:
+
+- ignore `length`, the reserved bytes and unknown flag bits, because a mismatch
+  there must not drop a packet that is otherwise valid — the
+  `length-field-not-enforced` and `reserved-bytes-ignored` vectors pin this
+  behaviour down rather than leaving it to prose;
+- reject a whole packet on a bad magic (`-2`), an unknown version (`-3`) or an
+  active touch point outside the panel (`-4`), and ignore anything shorter than
+  52 bytes (`-1`);
+- treat a `display` value other than 0..2 as "no request";
+- release everything on the neutral flag, whatever else the packet contains.
+
+Turning `length` or the reserved bytes into hard requirements would have to be a
+new `version`, so version 1 receivers keep accepting exactly what they accept
+today.
+
 ## Behaviour on the Vita
 
 - Input is injected through vitacompanion 1.11's kernel API

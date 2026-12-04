@@ -1,0 +1,154 @@
+{
+  "protocol": "vitalink-input",
+  "version": 1,
+  "packet_size": 64,
+  "comment": [
+    "Canonical conformance vectors for the Vita Link input packet (v1).",
+    "This file is the single source of truth for both sides of the wire:",
+    "  * tests/test_vl_protocol.c (plugin) compiles it through gen_protocol_vectors.py and",
+    "    checks the Vita-side parser in src/vl_input_core.c against it;",
+    "  * deck/tests/test_protocol_vectors.py (Vita Link app) builds the same bytes and",
+    "    checks the host encoder in deck/vitalink_usbinput.py produces them exactly.",
+    "Vectors are declarative (field values, not raw hex), so neither side carries a",
+    "hand-computed byte dump that could drift from the specification.",
+    "'host': false marks parser-only vectors: states the documented host encoder",
+    "cannot produce (malformed packets), kept here so the receiver's behaviour is",
+    "pinned down by a test instead of prose.",
+    "Expectation keys left out are not checked. 'error' defaults to 0."
+  ],
+  "vectors": [
+    {
+      "name": "neutral-release-all",
+      "flags": 1,
+      "seq": 1,
+      "expect": { "error": 0, "neutral": true, "buttons": 0, "display": 0, "front_mask": 0, "rear_mask": 0,
+                  "left_active": 0, "left_x": 128, "left_y": 128, "right_active": 0, "right_x": 128, "right_y": 128 }
+    },
+    {
+      "name": "keepalive-idle",
+      "flags": 2,
+      "seq": 7,
+      "expect": { "error": 0, "neutral": true, "buttons": 0, "front_mask": 0, "rear_mask": 0 }
+    },
+    {
+      "name": "buttons-cross",
+      "buttons": 16384,
+      "seq": 2,
+      "expect": { "error": 0, "buttons": 16384, "neutral": false }
+    },
+    {
+      "name": "buttons-whole-mask",
+      "buttons": 131071,
+      "seq": 3,
+      "expect": { "error": 0, "buttons": 131071, "neutral": false }
+    },
+    {
+      "name": "buttons-above-mask",
+      "host": false,
+      "buttons": 1048575,
+      "seq": 4,
+      "expect": { "error": 0, "buttons": 131071 }
+    },
+    {
+      "name": "sticks-both-far-corners",
+      "sticks": { "left": [10, 250], "right": [200, 5] },
+      "seq": 5,
+      "expect": { "error": 0, "left_active": 1, "left_x": 10, "left_y": 250,
+                  "right_active": 1, "right_x": 200, "right_y": 5 }
+    },
+    {
+      "name": "front-two-fingers",
+      "front_active": 5,
+      "front": [[100, 200], [0, 0], [959, 543], [0, 0]],
+      "seq": 6,
+      "expect": { "error": 0, "front_mask": 5, "front0_x": 100, "front0_y": 200, "rear_mask": 0 }
+    },
+    {
+      "name": "rear-slot-three-corner",
+      "rear_active": 8,
+      "rear": [[0, 0], [0, 0], [0, 0], [1919, 1087]],
+      "seq": 7,
+      "expect": { "error": 0, "rear_mask": 8, "rear3_x": 1919, "rear3_y": 1087, "front_mask": 0 }
+    },
+    {
+      "name": "display-off",
+      "display": 2,
+      "seq": 8,
+      "expect": { "error": 0, "display": 2 }
+    },
+    {
+      "name": "display-junk-is-default",
+      "host": false,
+      "display": 9,
+      "seq": 9,
+      "expect": { "error": 0, "display": 0 }
+    },
+    {
+      "name": "truncated-51-bytes",
+      "host": false,
+      "size": 51,
+      "seq": 10,
+      "expect": { "error": -1 }
+    },
+    {
+      "name": "bad-magic",
+      "host": false,
+      "magic": "XL",
+      "seq": 11,
+      "expect": { "error": -2 }
+    },
+    {
+      "name": "bad-version",
+      "host": false,
+      "version": 2,
+      "seq": 12,
+      "expect": { "error": -3 }
+    },
+    {
+      "name": "front-touch-out-of-range",
+      "host": false,
+      "front_active": 1,
+      "front": [[1920, 0], [0, 0], [0, 0], [0, 0]],
+      "seq": 13,
+      "expect": { "error": -4 }
+    },
+    {
+      "name": "length-field-not-enforced",
+      "host": false,
+      "length_field": 32,
+      "seq": 14,
+      "expect": { "error": 0, "neutral": true }
+    },
+    {
+      "name": "reserved-bytes-ignored",
+      "host": false,
+      "reserved": [1, 2, 3, 4, 5, 6, 7, 8],
+      "seq": 15,
+      "expect": { "error": 0, "neutral": true }
+    },
+    {
+      "name": "inactive-stick-ignores-bytes",
+      "host": false,
+      "stick_raw": [200, 201, 202, 203],
+      "seq": 16,
+      "expect": { "error": 0, "neutral": true, "left_active": 0, "left_x": 128, "left_y": 128,
+                  "right_active": 0, "right_x": 128, "right_y": 128 }
+    },
+    {
+      "name": "combined-real-state",
+      "buttons": 17408,
+      "sticks": { "left": [0, 255], "right": null },
+      "front_active": 1,
+      "front": [[480, 272], [0, 0], [0, 0], [0, 0]],
+      "rear_active": 2,
+      "rear": [[0, 0], [1440, 272], [0, 0], [0, 0]],
+      "display": 2,
+      "seq": 9,
+      "host_time_ms": 123456,
+      "expect": { "error": 0, "buttons": 17408, "display": 2, "neutral": false,
+                  "left_active": 1, "left_x": 0, "left_y": 255,
+                  "right_active": 0, "right_x": 128, "right_y": 128,
+                  "front_mask": 1, "rear_mask": 2, "front0_x": 480, "front0_y": 272 }
+    }
+  ]
+}

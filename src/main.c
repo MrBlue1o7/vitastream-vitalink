@@ -12,6 +12,9 @@
 #include "audio.h"
 #include "diagnostic.h"
 #include "vl_input.h"
+#ifdef VITALINK_MIRROR
+#include "vl_mirror.h"
+#endif
 #include "firmware.h"
 #include "firmware_profiles.h"
 #include "usb_descriptors.h"
@@ -308,6 +311,29 @@ static void uvc_handle_clear_feature(const SceUdcdEP0DeviceRequest *req)
 	}
 }
 
+#ifdef VITALINK_MIRROR
+static unsigned char mirror_input_reply[VL_MIRROR_INPUT_SIZE] __attribute__((aligned(64)));
+
+/* EP0 vendor read on interface 4: the Vita's controller state, polled by the Deck while it sends
+ * mirror frames. Same 16-byte layout in every build that answers it (bcdDevice 0x0102). */
+static void uvc_handle_vendor_interface_req(const SceUdcdEP0DeviceRequest *req)
+{
+	unsigned int length;
+
+	if (!(req->bmRequestType & USB_CTRLTYPE_DIR_DEVICE2HOST))
+		return;
+	if (req->bRequest != VL_MIRROR_REQ_INPUT)
+		return;
+	length = req->wLength;
+	if (length > sizeof(mirror_input_reply))
+		length = sizeof(mirror_input_reply);
+	if (vl_mirror_read_input(mirror_input_reply, length) <= 0)
+		return;
+	ksceKernelDcacheCleanInvalidateRange(mirror_input_reply, length);
+	usb_ep0_req_send(mirror_input_reply, length);
+}
+#endif
+
 static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequest *req, void *user_data)
 {
 	LOG("usb_driver_process_request(recipient: %x, arg: %x)\n", recipient, arg);
@@ -343,6 +369,14 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 			break;
 		}
 		break;
+#ifdef VITALINK_MIRROR
+	case USB_CTRLTYPE_DIR_DEVICE2HOST |
+	     USB_CTRLTYPE_TYPE_VENDOR |
+	     USB_CTRLTYPE_REC_INTERFACE: /* 0xC1 */
+		if ((req->wIndex & 0xFF) == VITALINK_INPUT_INTERFACE)
+			uvc_handle_vendor_interface_req(req);
+		break;
+#endif
 	case USB_CTRLTYPE_DIR_HOST2DEVICE |
 	     USB_CTRLTYPE_TYPE_STANDARD |
 	     USB_CTRLTYPE_REC_INTERFACE: /* 0x01 */
@@ -387,6 +421,12 @@ static int uvc_udcd_change_setting(int interfaceNumber, int alternateSetting, in
 		uac_audio_request_stop();
 	}
 
+#ifdef VITALINK_MIRROR
+	/* Alternate setting 1 of the vendor interface turns it into the mirror's frame endpoint. */
+	if (interfaceNumber == VITALINK_INPUT_INTERFACE)
+		vl_mirror_on_setting(alternateSetting);
+#endif
+
 	return 0;
 }
 
@@ -397,6 +437,9 @@ static int uvc_udcd_attach(int usb_version, void *user_data)
 	ksceUdcdClearFIFO(&endpoints[1]);
 	uac_audio_on_attach();
 	vl_input_on_attach();
+#ifdef VITALINK_MIRROR
+	vl_mirror_on_attach();
+#endif
 	uvc_recover_pending = 0;
 
 	return 0;
@@ -407,6 +450,9 @@ static void uvc_udcd_detach(void *user_data)
 	LOG("uvc_udcd_detach\n");
 
 	vl_input_on_detach();
+#ifdef VITALINK_MIRROR
+	vl_mirror_on_detach();
+#endif
 	uvc_handle_video_abort();
 	uac_audio_request_stop();
 	if (uvc_thread_run) {
@@ -420,6 +466,9 @@ static void uvc_udcd_configure(int usb_version, int desc_count, SceUdcdInterface
 {
 	LOG("uvc_udcd_configure %d %d %p %d\n", usb_version, desc_count, settings, settings->numDescriptors);
 	vl_input_on_configure();
+#ifdef VITALINK_MIRROR
+	vl_mirror_on_configure();
+#endif
 }
 
 static int uvc_driver_start(int size, void *p, void *user_data)
@@ -1038,6 +1087,12 @@ int module_start(SceSize argc, const void *args)
 	ret = vl_input_init(&endpoints[3]);
 	diagnostic_record("vitalink input init", ret);
 
+#ifdef VITALINK_MIRROR
+	/* Mirror mode is optional too: it shares the same endpoint and only exists in this build. */
+	ret = vl_mirror_init(&endpoints[3]);
+	diagnostic_record("vitalink mirror init", ret);
+#endif
+
 	ret = ksceUdcdRegister(&uvc_udcd_driver);
 	diagnostic_record("ksceUdcdRegister " UVC_DRIVER_NAME, ret);
 	if (ret < 0) {
@@ -1062,6 +1117,9 @@ err_unregister:
 	if (ksceUdcdUnregister(&uvc_udcd_driver) >= 0)
 		uvc_driver_registered = 0;
 err_audio_term:
+#ifdef VITALINK_MIRROR
+	vl_mirror_term();
+#endif
 	vl_input_term();
 	uac_audio_term();
 err_video_term:
@@ -1096,6 +1154,10 @@ int module_stop(SceSize argc, const void *args)
 		return SCE_KERNEL_STOP_FAIL;
 	if (vl_input_term() < 0)
 		return SCE_KERNEL_STOP_FAIL;
+#ifdef VITALINK_MIRROR
+	if (vl_mirror_term() < 0)
+		return SCE_KERNEL_STOP_FAIL;
+#endif
 
 	ksceUdcdDeactivate();
 	ksceUdcdStop(UVC_DRIVER_NAME, 0, NULL);

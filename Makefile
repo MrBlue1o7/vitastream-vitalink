@@ -32,6 +32,14 @@ ifeq ($(VIDEO_KERNEL_POOL), 1)
 	CFLAGS	+= -DUVC_VIDEO_KERNEL_POOL -DUVC_FRAMEBUFFER_COUNT=1
 endif
 
+# Mirror mode: the Deck's screen sent to the Vita on the vendor interface's OUT endpoint.
+# Opt-in and experimental: it adds an alternate setting to interface 4, so the default build
+# stays byte-compatible with releases that have been tested on hardware.
+ifeq ($(VITALINK_MIRROR), 1)
+	OBJS	+= src/vl_mirror.o src/vl_mirror_core.o
+	CFLAGS	+= -DVITALINK_MIRROR
+endif
+
 PREFIX	= arm-vita-eabi
 CC	= $(PREFIX)-gcc
 CFLAGS	+= -std=gnu11 -Wl,-q -Wall -O2 -nostartfiles -mcpu=cortex-a9 -mthumb-interwork -Iinclude
