@@ -18,6 +18,7 @@
 #include <psp2kern/kernel/cpu.h>
 #include <psp2kern/kernel/threadmgr.h>
 #include <psp2kern/udcd.h>
+#include <taihen.h>
 #include <stdint.h>
 #include <string.h>
 
