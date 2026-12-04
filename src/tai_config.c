@@ -429,22 +429,31 @@ int tai_config_verify(const struct tai_config *before, const char *after_text,
 		free(after);
 		return -6;
 	}
-	/* Every line the user had, apart from the conflicts we commented out and
-	 * blank lines, must still be there and in the same order. */
+	/* Every line the user had, apart from blank lines, must still be there and
+	 * in the same order. Conflicts may (must, given the -3 check) come back
+	 * commented out ("# " + the original line, as tai_config_apply writes it),
+	 * but they must not disappear. */
 	j = 0;
 	for (i = 0; i < before->line_count; i++) {
 		const struct tai_line *want = &before->line[i];
-		int found = 0;
+		int found = 0, conflict;
 
 		if (want->kind == TAI_LINE_BLANK)
 			continue;
-		if (want->kind == TAI_LINE_ENTRY && is_conflict(want->plugin))
-			continue;
+		conflict = want->kind == TAI_LINE_ENTRY && is_conflict(want->plugin);
 		for (; j < after->line_count; j++) {
 			const struct tai_line *have = &after->line[j];
-			if (have->length == want->length &&
-			    !memcmp(after_text + have->offset,
-				    before->text + want->offset, want->length)) {
+			const char *h = after_text + have->offset;
+			size_t hl = have->length;
+
+			if (conflict && have->kind == TAI_LINE_COMMENT) {
+				while (hl > 0 && (*h == '#' || *h == ';' || *h == ' ' || *h == '\t')) {
+					h++;
+					hl--;
+				}
+			}
+			if (hl == want->length &&
+			    !memcmp(h, before->text + want->offset, want->length)) {
 				found = 1;
 				j++;
 				break;

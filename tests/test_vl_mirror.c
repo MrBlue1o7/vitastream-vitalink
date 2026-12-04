@@ -95,14 +95,14 @@ static void test_assembly(void)
 		memset(payload, 0, sizeof(payload));
 		memcpy(payload + VL_MIRROR_HEADER_SIZE, (uint8_t *)expect + i * 16, 16);
 		header(payload, VL_MIRROR_TYPE_CHUNK, 0, 7, (uint16_t)i, 4, 16);
-		CHECK(vl_mirror_parse_header(payload, 20, &h) == 20);
+		CHECK(vl_mirror_parse_header(payload, sizeof(payload), &h) == 20);
 		CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == (i == 3 ? 1 : 0));
 	}
 	CHECK(a.complete && a.written == sizeof(frame));
 	CHECK(memcmp(frame, expect, sizeof(frame)) == 0);
 	/* a late chunk of a finished frame is refused */
 	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 7, 0, 4, 16);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == -4);
 
 	/* out of order, with a duplicate, still completes */
@@ -116,7 +116,7 @@ static void test_assembly(void)
 			memset(payload, 0, sizeof(payload));
 			memcpy(payload + VL_MIRROR_HEADER_SIZE, (uint8_t *)expect + index * 16, 16);
 			header(payload, VL_MIRROR_TYPE_CHUNK, 0, 8, index, 4, 16);
-			vl_mirror_parse_header(payload, 20, &h);
+			vl_mirror_parse_header(payload, sizeof(payload), &h);
 			results[i] = vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame));
 		}
 		CHECK(results[0] == 0 && results[1] == 0 && results[2] == -4 && results[4] == 1);
@@ -127,30 +127,30 @@ static void test_assembly(void)
 	memset(frame, 0, sizeof(frame));
 	vl_mirror_assembly_reset(&a);
 	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 1, 0, 4, 16);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == 0);
 	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 2, 2, 4, 16);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == 0);
 	CHECK(a.frame_id == 2 && a.written == 16 && !a.complete);
 
 	/* rejects: wrong chunk count for the frame, index out of range, payload spilling past its slot */
 	vl_mirror_assembly_reset(&a);
 	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 3, 0, 4, 16);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == 0);
 	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 3, 1, 8, 8);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == -3);
 	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 3, 4, 4, 16);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == -3);
-	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 3, 0, 4, 17);
-	vl_mirror_parse_header(payload, 20, &h);
+	header(payload, VL_MIRROR_TYPE_CHUNK, 0, 3, 1, 4, 17);	/* chunk 1: chunk 0 is already in, so it would read as a resend (-4) */
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == -3);
 	/* control and keepalive records are not frame data */
 	header(payload, VL_MIRROR_TYPE_CONTROL, 0, 0, 0, 0, 8);
-	vl_mirror_parse_header(payload, 20, &h);
+	vl_mirror_parse_header(payload, sizeof(payload), &h);
 	CHECK(vl_mirror_assembly_add(&a, &h, payload + 20, frame, sizeof(frame)) == -2);
 	CHECK(vl_mirror_assembly_add(NULL, &h, payload, frame, sizeof(frame)) == -1);
 }
@@ -166,7 +166,7 @@ static void test_blit(void)
 	/* 2x nearest neighbour: red red green green / red red green green / blue blue white white ... */
 	CHECK(dst[0] == 0xFF && dst[1] == 0x00 && dst[2] == 0x00 && dst[3] == 0xFF);
 	CHECK(dst[2 * 4 + 0] == 0x00 && dst[2 * 4 + 1] == 0xFF && dst[2 * 4 + 2] == 0x00);
-	CHECK(dst[8] == 0x00 && dst[9] == 0x00 && dst[10] == 0xFF && dst[11] == 0xFF);
+	CHECK(dst[2 * 16 + 0] == 0x00 && dst[2 * 16 + 1] == 0x00 && dst[2 * 16 + 2] == 0xFF && dst[2 * 16 + 3] == 0xFF);	/* row 2 starts blue */
 	CHECK(dst[3 * 16 + 12] == 0xFF && dst[3 * 16 + 13] == 0xFF && dst[3 * 16 + 14] == 0xFF);
 
 	/* 1:1 into a pitched buffer writes the right pixels and leaves the padding alone */

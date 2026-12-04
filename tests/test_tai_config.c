@@ -236,7 +236,7 @@ static void test_verify_catches_unsafe_results(void)
 	CHECK(tai_config_verify(&config, lost, strlen(lost), PLUGIN) == -4);
 	CHECK(tai_config_verify(&config, conflicting, strlen(conflicting), PLUGIN) == -3);
 	CHECK(tai_config_verify(&config, not_ours, strlen(not_ours), PLUGIN) == -6);
-	CHECK(tai_config_verify(&config, "*KERNEL\n", 9, PLUGIN) == -2);
+	CHECK(tai_config_verify(&config, "*KERNEL\n", 8, PLUGIN) == -2);	/* 8 = strlen; 9 included the NUL (-5) */
 	CHECK(tai_config_verify(&config, "a\0b", 3, PLUGIN) == -5);
 	CHECK(tai_config_verify(&config, NULL, 0, PLUGIN) == -1);
 }

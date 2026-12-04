@@ -20,6 +20,7 @@ int vl_input_parse(const void *data, unsigned int size, struct vl_input_state *o
 		return -3;
 
 	memset(out, 0, sizeof(*out));
+	out->stick_x[0] = out->stick_y[0] = out->stick_x[1] = out->stick_y[1] = 128;	/* centred, as for inactive sticks below */
 	if (flags) *flags = p[3];
 	if (seq) *seq = rd16(p + 4);
 	out->display = p[19] <= VL_INPUT_DISPLAY_OFF ? p[19] : VL_INPUT_DISPLAY_DEFAULT;
