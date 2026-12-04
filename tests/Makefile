@@ -5,7 +5,7 @@ BUILD_DIR ?= .build
 
 .PHONY: test clean
 
-test: $(BUILD_DIR)/video-double $(BUILD_DIR)/video-single $(BUILD_DIR)/video-kernel-pool $(BUILD_DIR)/shutdown $(BUILD_DIR)/pacing $(BUILD_DIR)/firmware $(BUILD_DIR)/startup $(BUILD_DIR)/conversion $(BUILD_DIR)/usb-recovery $(BUILD_DIR)/usb-start $(BUILD_DIR)/audio-backend $(BUILD_DIR)/config $(BUILD_DIR)/settings-oled $(BUILD_DIR)/settings-lcd $(BUILD_DIR)/audio-relay $(BUILD_DIR)/audio-route $(BUILD_DIR)/tai-config
+test: $(BUILD_DIR)/video-double $(BUILD_DIR)/video-single $(BUILD_DIR)/video-kernel-pool $(BUILD_DIR)/shutdown $(BUILD_DIR)/pacing $(BUILD_DIR)/firmware $(BUILD_DIR)/startup $(BUILD_DIR)/conversion $(BUILD_DIR)/usb-recovery $(BUILD_DIR)/usb-start $(BUILD_DIR)/audio-backend $(BUILD_DIR)/config $(BUILD_DIR)/settings-oled $(BUILD_DIR)/settings-lcd $(BUILD_DIR)/audio-relay $(BUILD_DIR)/audio-route $(BUILD_DIR)/tai-config $(BUILD_DIR)/audio-ctl
 	$(BUILD_DIR)/video-double
 	$(BUILD_DIR)/video-single
 	$(BUILD_DIR)/video-kernel-pool
@@ -23,6 +23,12 @@ test: $(BUILD_DIR)/video-double $(BUILD_DIR)/video-single $(BUILD_DIR)/video-ker
 	$(BUILD_DIR)/audio-relay
 	$(BUILD_DIR)/audio-route
 	$(BUILD_DIR)/tai-config
+	$(BUILD_DIR)/audio-ctl
+	@! grep -n 'uac_audio_start()' ../src/main.c || (echo 'SceUdcd callbacks must not call uac_audio_start() directly' && false)
+	@echo 'audio ctl: callbacks only queue audio start/stop'
+
+$(BUILD_DIR)/audio-ctl: test_audio_ctl.c ../src/audio_ctl_core.c ../include/audio_ctl_core.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) $(SANITIZERS) -I../include test_audio_ctl.c ../src/audio_ctl_core.c -o $@
 
 $(BUILD_DIR)/audio-route: test_audio_route.c ../src/audio_route.c ../include/audio_route.h stubs/taihen.h stubs/psp2kern/kernel/threadmgr/fast_mutex.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) $(SANITIZERS) -pthread -Istubs -I../include test_audio_route.c -o $@

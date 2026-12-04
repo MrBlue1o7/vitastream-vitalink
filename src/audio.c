@@ -14,6 +14,7 @@
 #include "settings.h"
 #include "audio_relay.h"
 #include "audio_route.h"
+#include "audio_ctl_core.h"
 
 #define ALIGN(value, alignment) \
 	(((value) + ((alignment) - 1)) & ~((alignment) - 1))
@@ -904,6 +905,167 @@ static void audio_discard_stale_worker_events(void)
 		SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT, &ignored);
 }
 
+/*
+ * Vita Link: the USB audio control thread. SceUdcd callbacks (alternate setting,
+ * attach, detach, driver stop) only raise requests here; starts and stops that may
+ * wait for the audio workers run in this thread. See audio_ctl_core.h.
+ */
+#define AUDIO_CTL_START				0x01
+#define AUDIO_CTL_STOP				0x02
+#define AUDIO_CTL_EXIT				0x04
+
+static SceUID g_ctl_event_id = -1;
+static SceUID g_ctl_thread_id = -1;
+static SceInt32 g_ctl_start_pending, g_ctl_stop_pending, g_ctl_attach_pending;
+static SceInt32 g_ctl_exit, g_ctl_running;
+
+static int audio_ctl_start_op(void *ctx)
+{
+	(void)ctx;
+	return uac_audio_start();
+}
+
+static int audio_ctl_pending_op(void *ctx)
+{
+	(void)ctx;
+	return ksceKernelAtomicGetAndAdd32(&g_ctl_start_pending, 0) != 0;
+}
+
+static int audio_ctl_abort(void)
+{
+	return ksceKernelAtomicGetAndAdd32(&g_ctl_exit, 0) ||
+	       ksceKernelAtomicGetAndAdd32(&g_ctl_stop_pending, 0) ||
+	       ksceKernelAtomicGetAndAdd32(&g_audio_shutdown, 0);
+}
+
+static int audio_ctl_wait_op(void *ctx, unsigned int us)
+{
+	unsigned int bits = 0;
+	SceUInt timeout = us;
+
+	(void)ctx;
+	/* Leave the bits set: the main loop consumes them. A stop or exit ends the wait early. */
+	(void)ksceKernelWaitEventFlag(g_ctl_event_id, AUDIO_CTL_STOP | AUDIO_CTL_EXIT,
+		SCE_EVENT_WAITOR, &bits, &timeout);
+	return audio_ctl_abort();
+}
+
+static void audio_ctl_record_op(void *ctx, const char *stage, int value)
+{
+	(void)ctx;
+	diagnostic_record(stage, value);
+}
+
+static void audio_ctl_attach(void)
+{
+	int generation;
+
+	ksceKernelLockFastMutex(&g_audio_state_mutex);
+	audio_request_stop_locked();
+	generation = ksceKernelAtomicGetAndAdd32(&g_audio_generation, 0);
+	if (!ksceKernelAtomicGetAndAdd32(&g_audio_desired, 0) &&
+	    ksceKernelAtomicGetAndAdd32(
+		    &g_usb_stopped_generation, 0) == generation)
+		ksceUdcdClearFIFO(g_audio_endpoint);
+	ksceKernelUnlockFastMutex(&g_audio_state_mutex);
+}
+
+static int audio_ctl_thread(SceSize args, void *argp)
+{
+	static const struct AudioStartOps ops = {
+		audio_ctl_start_op, audio_ctl_pending_op, audio_ctl_wait_op,
+		audio_ctl_record_op, NULL
+	};
+	unsigned int bits;
+	int ret;
+
+	(void)args;
+	(void)argp;
+	for (;;) {
+		bits = 0;
+		ret = ksceKernelWaitEventFlag(g_ctl_event_id,
+			AUDIO_CTL_START | AUDIO_CTL_STOP | AUDIO_CTL_EXIT,
+			SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT, &bits, NULL);
+		if (ret < 0 || ksceKernelAtomicGetAndAdd32(&g_ctl_exit, 0))
+			break;
+
+		while (!ksceKernelAtomicGetAndAdd32(&g_ctl_exit, 0)) {
+			if (ksceKernelAtomicGetAndSet32(&g_ctl_attach_pending, 0)) {
+				/* An attach is also a stop; a stop queued with it is covered. */
+				ksceKernelAtomicSet32(&g_ctl_stop_pending, 0);
+				audio_ctl_attach();
+				continue;
+			}
+			switch (audio_ctl_next(
+				ksceKernelAtomicGetAndAdd32(&g_ctl_stop_pending, 0),
+				ksceKernelAtomicGetAndAdd32(&g_ctl_start_pending, 0))) {
+			case AUDIO_CTL_ACTION_STOP:
+				ksceKernelAtomicSet32(&g_ctl_stop_pending, 0);
+				uac_audio_request_stop();
+				continue;
+			case AUDIO_CTL_ACTION_START:
+				diagnostic_record("audio start requested by host", 1);
+				ret = audio_start_with_retry(&ops);
+				/* An abort by a stop leaves the queue to the next round. */
+				if (!ksceKernelAtomicGetAndAdd32(&g_ctl_stop_pending, 0))
+					ksceKernelAtomicSet32(&g_ctl_start_pending, 0);
+				ksceKernelAtomicSet32(&g_audio_start_result, ret);
+				continue;
+			default:
+				break;
+			}
+			break;
+		}
+	}
+	return 0;
+}
+
+static int audio_ctl_init(void)
+{
+	int ret;
+
+	ksceKernelAtomicSet32(&g_ctl_start_pending, 0);
+	ksceKernelAtomicSet32(&g_ctl_stop_pending, 0);
+	ksceKernelAtomicSet32(&g_ctl_attach_pending, 0);
+	ksceKernelAtomicSet32(&g_ctl_exit, 0);
+	g_ctl_event_id = ksceKernelCreateEventFlag("uac_ctl_event", 0, 0, NULL);
+	if (g_ctl_event_id < 0)
+		return g_ctl_event_id;
+	g_ctl_thread_id = ksceKernelCreateThread("uac_ctl_thread",
+		audio_ctl_thread, 0x40, 0x2000, 0, 0x10000, NULL);
+	if (g_ctl_thread_id < 0) {
+		ret = g_ctl_thread_id;
+		goto fail_event;
+	}
+	ret = ksceKernelStartThread(g_ctl_thread_id, 0, NULL);
+	if (ret < 0)
+		goto fail_thread;
+	ksceKernelAtomicSet32(&g_ctl_running, 1);
+	return 0;
+
+fail_thread:
+	ksceKernelDeleteThread(g_ctl_thread_id);
+	g_ctl_thread_id = -1;
+fail_event:
+	ksceKernelDeleteEventFlag(g_ctl_event_id);
+	g_ctl_event_id = -1;
+	return ret;
+}
+
+static void audio_ctl_term(void)
+{
+	if (!ksceKernelAtomicGetAndAdd32(&g_ctl_running, 0))
+		return;
+	ksceKernelAtomicSet32(&g_ctl_exit, 1);
+	ksceKernelSetEventFlag(g_ctl_event_id, AUDIO_CTL_EXIT);
+	ksceKernelWaitThreadEnd(g_ctl_thread_id, NULL, NULL);
+	ksceKernelDeleteThread(g_ctl_thread_id);
+	ksceKernelDeleteEventFlag(g_ctl_event_id);
+	g_ctl_thread_id = -1;
+	g_ctl_event_id = -1;
+	ksceKernelAtomicSet32(&g_ctl_running, 0);
+}
+
 int uac_audio_init(SceUdcdEndpoint *endpoint)
 {
 	SceKernelAllocMemBlockKernelOpt opt;
@@ -1002,6 +1164,9 @@ int uac_audio_init(SceUdcdEndpoint *endpoint)
 		goto fail_started_capture;
 
 	ksceKernelAtomicSet32(&g_audio_initialized, 1);
+	/* Without the control thread the callbacks fall back to the old direct calls. */
+	ret = audio_ctl_init();
+	diagnostic_record("audio control thread", ret);
 	return 0;
 
 fail_started_capture:
@@ -1110,6 +1275,30 @@ void uac_audio_request_stop(void)
 	ksceKernelUnlockFastMutex(&g_audio_state_mutex);
 }
 
+int uac_audio_request_start(void)
+{
+	if (!ksceKernelAtomicGetAndAdd32(&g_audio_initialized, 0))
+		return SCE_UDCD_ERROR_INVALID_ARGUMENT;
+	if (!ksceKernelAtomicGetAndAdd32(&g_ctl_running, 0))
+		return uac_audio_start();
+	ksceKernelAtomicSet32(&g_ctl_start_pending, 1);
+	ksceKernelSetEventFlag(g_ctl_event_id, AUDIO_CTL_START);
+	return 0;
+}
+
+void uac_audio_request_stop_async(void)
+{
+	if (!ksceKernelAtomicGetAndAdd32(&g_audio_initialized, 0))
+		return;
+	if (!ksceKernelAtomicGetAndAdd32(&g_ctl_running, 0)) {
+		uac_audio_request_stop();
+		return;
+	}
+	ksceKernelAtomicSet32(&g_ctl_start_pending, 0);
+	ksceKernelAtomicSet32(&g_ctl_stop_pending, 1);
+	ksceKernelSetEventFlag(g_ctl_event_id, AUDIO_CTL_STOP);
+}
+
 int uac_audio_is_active(void)
 {
 	return ksceKernelAtomicGetAndAdd32(&g_audio_desired, 0) != 0;
@@ -1192,6 +1381,12 @@ void uac_audio_on_attach(void)
 
 	if (!ksceKernelAtomicGetAndAdd32(&g_audio_initialized, 0))
 		return;
+	if (ksceKernelAtomicGetAndAdd32(&g_ctl_running, 0)) {
+		ksceKernelAtomicSet32(&g_ctl_start_pending, 0);
+		ksceKernelAtomicSet32(&g_ctl_attach_pending, 1);
+		ksceKernelSetEventFlag(g_ctl_event_id, AUDIO_CTL_STOP);
+		return;
+	}
 
 	ksceKernelLockFastMutex(&g_audio_state_mutex);
 	audio_request_stop_locked();
@@ -1218,6 +1413,7 @@ int uac_audio_term(void)
 	ret = uac_audio_prepare_unload();
 	if (ret < 0)
 		return ret;
+	audio_ctl_term();
 	uac_audio_begin_shutdown();
 	ret = uac_audio_stop_sync();
 	if (ret < 0)

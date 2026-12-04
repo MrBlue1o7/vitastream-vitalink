@@ -416,9 +416,9 @@ static int uvc_udcd_change_setting(int interfaceNumber, int alternateSetting, in
 
 	if (interfaceNumber == AUDIO_STREAM_INTERFACE) {
 		if (alternateSetting == 1)
-			return uac_audio_start();
+			return uac_audio_request_start();
 
-		uac_audio_request_stop();
+		uac_audio_request_stop_async();
 	}
 
 #ifdef VITALINK_MIRROR
@@ -454,7 +454,7 @@ static void uvc_udcd_detach(void *user_data)
 	vl_mirror_on_detach();
 #endif
 	uvc_handle_video_abort();
-	uac_audio_request_stop();
+	uac_audio_request_stop_async();
 	if (uvc_thread_run) {
 		uvc_recover_pending = 1;
 		ksceKernelSetEventFlag(uvc_event_flag_id, 1);
@@ -484,7 +484,7 @@ static int uvc_driver_stop(int size, void *p, void *user_data)
 
 	vl_input_on_detach();
 	uvc_handle_video_abort();
-	uac_audio_request_stop();
+	uac_audio_request_stop_async();
 	if (uvc_thread_run) {
 		uvc_recover_pending = 1;
 		ksceKernelSetEventFlag(uvc_event_flag_id, 1);

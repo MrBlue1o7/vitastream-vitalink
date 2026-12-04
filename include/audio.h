@@ -6,6 +6,9 @@
 int uac_audio_init(SceUdcdEndpoint *endpoint);
 int uac_audio_start(void);
 void uac_audio_request_stop(void);
+/* Vita Link: for SceUdcd callbacks - never wait there; the audio control thread does it. */
+int uac_audio_request_start(void);
+void uac_audio_request_stop_async(void);
 int uac_audio_stop_sync(void);
 void uac_audio_begin_shutdown(void);
 void uac_audio_on_attach(void);
