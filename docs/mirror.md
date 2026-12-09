@@ -1,5 +1,10 @@
 # Mirror mode in the plugin
 
+> **Status: not part of the v2.3-vl3 release.** The release `.skprx` is built
+> without `VITALINK_MIRROR`, so none of the code described here is in it. This
+> page is development documentation for a feature that has not been tested on a
+> Vita.
+
 Mirror mode is the reverse of what vitastream does: instead of the Vita sending
 its screen to the host, the host sends its screen to the Vita, and the Vita's
 controller state goes back. It is **opt-in and experimental**, built with:

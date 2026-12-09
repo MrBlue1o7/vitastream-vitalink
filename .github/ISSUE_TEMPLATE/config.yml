@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Problem with the Steam Deck app only
+    url: https://github.com/MrBlue1o7/VitaLink/issues
+    about: Deck-side problems belong in the Vita Link repository (this link works once that repository is public).
