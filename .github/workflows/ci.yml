@@ -1,4 +1,37 @@
+name: CI
 
+on:
+  push:
+    branches: [main, vitalink]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host tests (no VitaSDK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          cc --version | head -1
+          python3 --version
+
+      - name: Core plugin tests (video, audio, USB, config, installer)
+        run: make -C tests test
+
+      - name: Vita Link input, protocol conformance, installer config
+        run: make -C tests test-vitalink
+
+      - name: Protocol vectors are in sync with the generator
+        run: |
+          python3 tests/gen_protocol_vectors.py tests/protocol-vectors.json /tmp/vectors.inc
+          grep -q "g_vector_count" /tmp/vectors.inc
+          echo "generated $(grep -c '\.name = ' /tmp/vectors.inc) vectors"
 
   build-plugin:
     name: Build release .skprx (VitaSDK container)
