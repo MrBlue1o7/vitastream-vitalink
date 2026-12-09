@@ -1,0 +1,71 @@
+name: Release (draft)
+
+# Pushing a tag such as v2.3-vl3 builds the default plugin and creates a DRAFT GitHub
+# release with the file and SHA256SUMS. Nothing is published until a person reviews
+# the draft and presses Publish.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the default .skprx
+    runs-on: ubuntu-24.04
+    container:
+      image: vitasdk/vitasdk@sha256:670d6569aac2e316195372568adde3a9ce2d84aae600167321dbfab4fa7993de
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build twice, compare, and check the ELF
+        run: |
+          export PATH="${VITASDK:-/usr/local/vitasdk}/bin:$PATH"
+          arm-vita-eabi-gcc --version | head -1
+          ./release_build.sh out/build-1
+          ./release_build.sh out/build-2
+          cmp out/build-1/SHA256SUMS out/build-2/SHA256SUMS
+          ./check_release_elf.sh out/build-1/vitastream_vitalink.elf
+          if grep -rn -E 'sceNet|ksceNet|socket' src include; then echo 'networking found'; exit 1; fi
+          mkdir -p dist
+          cp out/build-1/vitastream_vitalink.skprx out/build-1/vitastream.cfg out/build-1/SHA256SUMS dist/
+          (cd dist && sha256sum -c SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: dist/
+          if-no-files-found: error
+
+  draft-release:
+    name: Create the draft release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: dist
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          notes="docs/release-notes/$TAG.md"
+          if [ ! -f "$notes" ]; then
+            printf 'Draft for %s. Edit these notes before publishing.\n\nInstall vitastream_vitalink.skprx and check it against SHA256SUMS. See the README for install and recovery steps.\n' "$TAG" > "$RUNNER_TEMP/notes.md"
+            notes="$RUNNER_TEMP/notes.md"
+          fi
+          cat dist/SHA256SUMS
+          gh release create "$TAG" \
+            --draft \
+            --verify-tag \
+            --title "vitastream-vitalink $TAG" \
+            --notes-file "$notes" \
+            dist/vitastream_vitalink.skprx dist/vitastream.cfg dist/SHA256SUMS

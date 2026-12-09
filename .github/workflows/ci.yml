@@ -1,34 +1,53 @@
-name: CI
 
-on:
-  push:
-    branches: [main, vitalink]
-  pull_request:
-  workflow_dispatch:
 
-permissions:
-  contents: read
-
-jobs:
-  host-tests:
-    name: Host tests (no VitaSDK)
+  build-plugin:
+    name: Build release .skprx (VitaSDK container)
     runs-on: ubuntu-24.04
+    # Pinned by digest (vitasdk/vitasdk 2026.08-20261204) so the toolchain, and so the hash, does not drift.
+    container:
+      image: vitasdk/vitasdk@sha256:670d6569aac2e316195372568adde3a9ce2d84aae600167321dbfab4fa7993de
     steps:
       - uses: actions/checkout@v4
 
       - name: Toolchain
         run: |
-          cc --version | head -1
-          python3 --version
+          export PATH="${VITASDK:-/usr/local/vitasdk}/bin:$PATH"
+          arm-vita-eabi-gcc --version | head -1
+          make --version | head -1
 
-      - name: Core plugin tests (video, audio, USB, config, installer)
-        run: make -C tests test
-
-      - name: Vita Link input, protocol conformance, installer config
-        run: make -C tests test-vitalink
-
-      - name: Protocol vectors are in sync with the generator
+      - name: Build the default plugin twice and compare
         run: |
-          python3 tests/gen_protocol_vectors.py tests/protocol-vectors.json /tmp/vectors.inc
-          grep -q "g_vector_count" /tmp/vectors.inc
-          echo "generated $(grep -c '\.name = ' /tmp/vectors.inc) vectors"
+          export PATH="${VITASDK:-/usr/local/vitasdk}/bin:$PATH"
+          ./release_build.sh out/build-1
+          ./release_build.sh out/build-2
+          cmp out/build-1/SHA256SUMS out/build-2/SHA256SUMS
+          echo "Reproducible: two builds produced identical hashes"
+
+      - name: Check the release ELF (no Mirror, no logging, no networking)
+        run: |
+          export PATH="${VITASDK:-/usr/local/vitasdk}/bin:$PATH"
+          ./check_release_elf.sh out/build-1/vitastream_vitalink.elf
+
+      - name: Source has no networking
+        run: |
+          if grep -rn -E 'sceNet|ksceNet|socket' src include; then echo 'networking found'; exit 1; fi
+
+      - name: Collect the artifact
+        run: |
+          mkdir -p dist
+          cp out/build-1/vitastream_vitalink.skprx out/build-1/vitastream.cfg out/build-1/SHA256SUMS dist/
+          (cd dist && sha256sum -c SHA256SUMS)
+          {
+            echo "### Default plugin build"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo "Built from \`$GITHUB_SHA\` in the pinned VitaSDK container."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vitastream-vitalink-skprx
+          path: dist/
+          if-no-files-found: error

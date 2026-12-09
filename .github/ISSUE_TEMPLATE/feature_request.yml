@@ -1,0 +1,15 @@
+name: Feature request or question
+description: An idea or a question about the plugin
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, or what do you want to know?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your setup (optional)
+      description: Vita model and firmware, plugin version, host.

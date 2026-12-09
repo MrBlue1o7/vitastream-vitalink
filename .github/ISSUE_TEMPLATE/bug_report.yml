@@ -1,0 +1,71 @@
+name: Bug report
+description: Something does not work with the Vita plugin (video, audio, controls, boot)
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! Please fill in as much as you can.
+        **Do not post passwords, keys or personal data.** If the Vita does not boot,
+        hold **L** while powering on to skip plugins, then check `ur0:tai/config.txt`.
+        For a security problem, see SECURITY.md instead of filing a public issue.
+  - type: input
+    id: plugin_version
+    attributes:
+      label: Plugin version
+      description: The release you installed, for example v2.3-vl3, and the SHA-256 of vitastream_vitalink.skprx if you built it yourself.
+      placeholder: v2.3-vl3
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Vita model
+      description: For example PS Vita Slim PCH-2000, PCH-1000 (OLED), or PS TV.
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware and custom firmware
+      description: For example 3.60 with Ensō, or 3.65 with HENkaku.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: The *KERNEL section of ur0:tai/config.txt
+      description: Paste only the *KERNEL section (the plugin lines under it). Leave out anything else.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: deck_version
+    attributes:
+      label: Deck app version
+      description: The Vita Link version on the Deck, or "not using the Deck app" if you tested another host.
+      placeholder: Vita Link 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host and cable
+      description: Steam Deck, PC or Mac, the USB port used, and whether a hub or adapter was involved.
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: For audio problems, say whether it happens on the first plug-in, after closing the app, or every time.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or screenshots (optional)
+      description: For example the Vita Link "doctor" output. The release plugin writes no log file.

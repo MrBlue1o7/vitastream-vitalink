@@ -8,6 +8,21 @@ Video and audio work exactly as in upstream vitastream. The fork adds a fifth
 USB interface, so the host can send buttons, sticks and touch to the Vita over
 the same cable that carries the picture and sound.
 
+## Which file to install
+
+Install **`vitastream_vitalink.skprx`**, the default build, from the
+[v2.3-vl3 release](https://github.com/MrBlue1o7/vitastream-vitalink/releases/tag/v2.3-vl3).
+It is the only plugin file in that release. Check it against `SHA256SUMS`
+before you copy it to the Vita.
+
+- **Mirror mode is not part of this release.** It is experimental source code
+  that is not compiled into the release file (see below).
+- The release has no diagnostic or logging build. Troubleshooting builds are
+  source-only: see [Building](#building).
+- Firmware: tested on a retail PS Vita Slim (PCH-2000) on **3.60** with Ensō.
+  3.61-3.74 are expected to work, because the plugin checks the loaded firmware
+  modules, but have not been tested by this project. Other models are untested.
+
 ## What the fork adds
 
 - **Vendor input interface.** Interface 4 (class `0xFF`, subclass `'V'`,
@@ -25,57 +40,92 @@ the same cable that carries the picture and sound.
   screen because of it, and the backlight always returns when streaming stops,
   the cable is pulled or packets stop for one second. Requires `bcdDevice`
   `0x0101` or newer.
-- **Mirror mode** (`VITALINK_MIRROR=1`, `bcdDevice` `0x0102`, experimental). An
-  alternate setting on the vendor interface lets the host send its screen to the
-  Vita: 480x272 RGB565 frames on the same OUT endpoint, converted into the panel
-  buffer the Vita is already showing, with the controller state returned over EP0.
-  See [docs/mirror.md](docs/mirror.md). The default build does not offer it.
+- **Mirror mode** (`VITALINK_MIRROR=1`, `bcdDevice` `0x0102`, experimental,
+  **not part of the v2.3-vl3 release**). An alternate setting on the vendor
+  interface lets the host send its screen to the Vita. The code stays in the
+  repository for development only. The release `.skprx` is built without it, so it
+  contains no Mirror code, offers no alternate setting and reports `bcdDevice`
+  `0x0101`. See [docs/mirror.md](docs/mirror.md).
 
 The packet layout is defined in [`include/vl_input_proto.h`](include/vl_input_proto.h)
 and documented in [docs/vitalink-protocol.md](docs/vitalink-protocol.md).
 
 ## Requirements
 
-- PS Vita / PS TV on 3.60-3.74 with HENkaku/Ensō and taiHEN
+- PS Vita / PS TV on 3.60-3.74 with HENkaku/Ensō and taiHEN (3.60 is the tested firmware)
 - [vitacompanion 1.11](https://github.com/devnoname120/vitacompanion/releases/tag/1.11) (needed for input injection)
-- A host that speaks the protocol, such as Vita Link
+- A host that speaks the protocol, such as [Vita Link](https://github.com/MrBlue1o7/VitaLink) on the Steam Deck
 
 ## Installation
 
-1. Copy `vitastream_vitalink.skprx` from the
-   [releases](https://github.com/MrBlue1o7/vitastream-vitalink/releases) to `ur0:tai/`
-   with [VitaShell](https://github.com/TheOfficialFloW/VitaShell):
+You need [VitaShell](https://github.com/TheOfficialFloW/VitaShell) on the Vita.
+Nothing here writes to firmware or the system partition; the plugin is one file
+plus one line in `config.txt`.
+
+1. **Download and check.** Get `vitastream_vitalink.skprx` and `SHA256SUMS` from the
+   [v2.3-vl3 release](https://github.com/MrBlue1o7/vitastream-vitalink/releases/tag/v2.3-vl3).
+   Run `sha256sum -c SHA256SUMS` (Linux/macOS) or compare the hash by hand.
+2. **Keep a copy of what you have now.** In VitaShell, copy `ur0:tai/config.txt`
+   (and your current vitastream plugin file, if any) somewhere safe, for example
+   `ux0:data/`.
+3. **Copy the plugin** to `ur0:tai/` with VitaShell:
    - **USB:** in VitaShell press Select to start USB mode, then copy the file from your computer into `ur0:tai/`.
    - **FTP:** in VitaShell press Start, turn FTP on, and upload the file to `ur0:tai/` with an FTP client.
-2. In `ur0:tai/config.txt`, under `*KERNEL`, replace the `vitastream.skprx` line
-   (or any `udcd_uvc.skprx` line) with `ur0:tai/vitastream_vitalink.skprx`. Load only one of them.
-3. Optionally copy `vitastream.cfg` next to it, then reboot the Vita.
+4. **Edit `ur0:tai/config.txt`** in VitaShell (open it, then press Triangle). Under
+   `*KERNEL`, add this line:
 
-To go back, comment out or remove that `config.txt` line, restore a stock
-`vitastream.skprx` line if you use one, and reboot. If the Vita ever fails to
-boot after a plugin change, hold **L** while powering on to skip plugins, then
-fix `config.txt` with VitaShell.
+   ```
+   *KERNEL
+   ur0:tai/vitastream_vitalink.skprx
+   ```
+
+   Comment out (put a `#` in front of) any older `vitastream.skprx` or
+   `udcd_uvc.skprx` line. Load only one of these plugins.
+5. **Reboot the Vita.** Optionally copy `vitastream.cfg` to `ur0:tai/` first; the
+   plugin creates it with defaults if it is missing.
+
+### If something goes wrong
+
+- **The Vita does not boot, or acts oddly after the change:** hold **L** while
+  powering on. That skips all plugins for that boot. Then fix or restore `config.txt`
+  with VitaShell.
+- **To go back:** comment out the `vitastream_vitalink.skprx` line, remove the
+  `#` from your old plugin line if you had one, and reboot.
+- The audio routing hook stays resident once the plugin is loaded, so reboot when
+  you replace or remove the plugin.
 
 A longer safety and uninstall note, including what the plugin does and does not
 do, is in the [Vita Link README](https://github.com/MrBlue1o7/VitaLink#safety-and-uninstall).
 
-Please file bugs here or, if the Deck app is also involved, on
-[Vita Link](https://github.com/MrBlue1o7/VitaLink/issues).
+> The links to the Vita Link repository (`MrBlue1o7/VitaLink`) return 404 until
+> that repository is made public.
+
+Please file bugs here, using the bug report template, or, if the Deck app is also
+involved, on [Vita Link](https://github.com/MrBlue1o7/VitaLink/issues). To report a
+security problem, see [SECURITY.md](SECURITY.md).
 
 ## Building
 
 Requires [VitaSDK](https://vitasdk.org).
 
 ```sh
-make vitastream.skprx VIDEO_KERNEL_POOL=1     # release build
-make vitastream.skprx VIDEO_KERNEL_POOL=1 VITALINK_MIRROR=1   # + mirror mode
-./build_vitalink.sh out/                      # all variants (release, diagnostic, bulk)
+./release_build.sh out/                       # the release build: default, no Mirror, no logging
+make vitastream.skprx VIDEO_KERNEL_POOL=1     # the same build, by hand (run make clean first)
+make vitastream.skprx VIDEO_KERNEL_POOL=1 VITALINK_MIRROR=1   # development only: adds experimental Mirror mode
+./build_vitalink.sh out/                      # development variants (release, diagnostic, bulk)
 make -C tests test                            # host tests: video, audio, USB, config, installer
 make -C tests test-vitalink-core              # input core, protocol vectors, mirror core (no VitaSDK)
 make -C tests test-vitalink                   # the same, plus descriptor tests when VitaSDK is present
 ```
 
-CI runs the first two on every push. The installer's config editor is described in
+`release_build.sh` produces `vitastream_vitalink.skprx` and `SHA256SUMS`. The build is
+reproducible: building twice, in different directories, gives the same hash with the same
+VitaSDK. CI builds it in the pinned VitaSDK container on every push and pull request, and
+uploads the file and its SHA-256 as an artifact. Pushing a `v*` tag makes the
+release workflow build it again and create a **draft** GitHub release for you to review.
+
+Host tests and the VitaSDK build run in CI on every push. They do not replace testing on a
+Vita. The installer's config editor is described in
 [docs/vita-installer.md](docs/vita-installer.md); the shared packet vectors in
 [docs/vitalink-protocol.md](docs/vitalink-protocol.md).
 
@@ -91,7 +141,9 @@ GPL-3.0, the same as upstream vitastream. See [LICENSE](LICENSE).
 
 ---
 
-*The upstream vitastream README follows.*
+*The upstream vitastream README follows. It describes upstream vitastream, whose
+file names differ. For this fork, follow the Installation section above and use
+`vitastream_vitalink.skprx`.*
 
 # vitastream
 
